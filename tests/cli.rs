@@ -230,6 +230,111 @@ fn tickets_update_sends_null_to_clear_point_and_release_date() {
     assert_eq!(out.json(), json!({"ticket":{"id":"x","point":null}}));
 }
 
+const CREATE_PATH: &str = "/api/v1/teams/core/projects/web/tickets";
+
+fn create_body(server: &MockServer) -> Value {
+    let request = server
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.path == CREATE_PATH)
+        .expect("a create request");
+    serde_json::from_str(&request.body).unwrap()
+}
+
+#[test]
+fn tickets_create_derives_the_list_from_the_state() {
+    for (state, list_type) in [("unscheduled", "icebox"), ("started", "current_backlog")] {
+        let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+        let env = logged_in(&server);
+
+        let out = env.run(&[
+            "tickets", "create", "-t", "core", "-p", "web", "--title", "T", "--state", state,
+        ]);
+        out.assert_success();
+        assert_eq!(create_body(&server)["list_type"], list_type);
+    }
+}
+
+#[test]
+fn tickets_create_no_longer_accepts_a_list_type() {
+    let server = MockServer::start(vec![]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "create",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--title",
+        "T",
+        "--list-type",
+        "done",
+    ]);
+    assert_eq!(out.code, Some(2));
+    assert!(server.requests().is_empty());
+}
+
+const TAGS_PATH: &str = "/api/v1/teams/core/projects/web/tags";
+const TAGS_BODY: &str = r#"[{"id":"id-bug","name":"bug"},{"id":"id-ui","name":"frontend"}]"#;
+
+fn create_with(server: &MockServer, extra: &[&str]) -> env::Outcome {
+    let env = logged_in(server);
+    let mut args = vec![
+        "tickets", "create", "-t", "core", "-p", "web", "--title", "T",
+    ];
+    args.extend_from_slice(extra);
+    env.run(&args)
+}
+
+#[test]
+fn tickets_create_sends_the_ids_of_the_named_tags() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(TAGS_BODY),
+        Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#),
+    ]);
+
+    let out = create_with(&server, &["--tag", "frontend", "--tag", "id-bug"]);
+    out.assert_success();
+    assert_eq!(create_body(&server)["tag_ids"], json!(["id-ui", "id-bug"]));
+}
+
+#[test]
+fn tickets_create_with_an_unknown_tag_creates_nothing() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(TAGS_BODY),
+        Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#),
+    ]);
+
+    let out = create_with(&server, &["--tag", "docs"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .contains("Unknown tag: docs. Available tags: bug, frontend")
+    );
+    assert_eq!(server.count("POST", CREATE_PATH), 0);
+}
+
+#[test]
+fn tickets_create_checks_local_input_before_fetching_tags() {
+    let server = MockServer::start(vec![]);
+
+    let out = create_with(&server, &["--point", "abc", "--tag", "bug"]);
+    assert_eq!(out.code, Some(1));
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn tickets_create_without_tags_does_not_fetch_them() {
+    let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+
+    let out = create_with(&server, &[]);
+    out.assert_success();
+    assert_eq!(server.count("GET", TAGS_PATH), 0);
+    assert_eq!(create_body(&server)["tag_ids"], json!([]));
+}
+
 #[test]
 fn tickets_update_rejects_a_point_with_trailing_garbage() {
     let server = MockServer::start(vec![]);

@@ -13,12 +13,12 @@ use crate::output::json::{print_json, print_stdout};
 use crate::output::prompt::{confirm, ensure_can_confirm};
 use crate::output::style;
 use crate::output::table::{Header, render};
+use crate::tag_ref;
 use crate::ticket_ref::{self, is_ticket_number, scope_fields};
 
 const DEFAULT_COLUMNS: [&str; 5] = ["ticketNumber", "title", "state", "projectKey", "teamKey"];
 const CREATE_TYPES: [&str; 2] = ["normal", "release"];
 const CREATE_STATES: [&str; 3] = ["unscheduled", "created", "started"];
-const CREATE_LIST_TYPES: [&str; 3] = ["done", "current_backlog", "icebox"];
 const UPDATE_STATES: [&str; 6] = [
     "created",
     "started",
@@ -189,6 +189,14 @@ fn is_release_date(raw: &str) -> bool {
         })
 }
 
+// The backend stores list_type as sent and defaults to current_backlog when it is omitted.
+fn list_type_for_state(state: &str) -> &'static str {
+    match state {
+        "unscheduled" => "icebox",
+        _ => "current_backlog",
+    }
+}
+
 fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let scope = resolve_team_project(
         args.team.as_deref(),
@@ -206,7 +214,6 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let ticket = with_spinner(ctx, "Creating ticket...", "Failed to create ticket", || {
         one_of(&args.ticket_type, &CREATE_TYPES, "Invalid ticket type")?;
         one_of(&args.state, &CREATE_STATES, "Invalid initial state")?;
-        one_of(&args.list_type, &CREATE_LIST_TYPES, "Invalid list type")?;
 
         let point = match args.point.as_deref().filter(|p| !p.is_empty()) {
             Some(raw) => Some(
@@ -222,15 +229,20 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             }
             None => None,
         };
+        let tag_ids = if args.tags.is_empty() {
+            Vec::new()
+        } else {
+            tag_ref::resolve_tag_ids(ctx, &scope.team, &scope.project, &args.tags)?
+        };
 
         let request = TicketCreateRequest {
             title: args.title.clone(),
             description: args.description.clone().unwrap_or_default(),
             ticket_type: args.ticket_type.clone(),
             state: args.state.clone(),
-            list_type: args.list_type.clone(),
+            list_type: list_type_for_state(&args.state).to_owned(),
             assignee_ids: Vec::new(),
-            tag_ids: Vec::new(),
+            tag_ids,
             point,
             release_date,
         };
@@ -392,6 +404,13 @@ mod tests {
         assert_eq!(parse_point("-1"), None);
         assert_eq!(parse_point("1.5"), None);
         assert_eq!(parse_point("99999999999"), None);
+    }
+
+    #[test]
+    fn created_tickets_go_to_the_icebox_only_when_unscheduled() {
+        assert_eq!(list_type_for_state("unscheduled"), "icebox");
+        assert_eq!(list_type_for_state("created"), "current_backlog");
+        assert_eq!(list_type_for_state("started"), "current_backlog");
     }
 
     #[test]

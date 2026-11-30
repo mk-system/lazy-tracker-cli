@@ -177,15 +177,15 @@ pub struct TicketsCreateArgs {
     /// Initial state (unscheduled, created, started)
     #[arg(long, default_value = "created")]
     pub state: String,
-    /// List type (done, current_backlog, icebox)
-    #[arg(long, value_name = "TYPE", default_value = "current_backlog")]
-    pub list_type: String,
     /// Story points
     #[arg(long, value_name = "POINTS")]
     pub point: Option<String>,
     /// Release date (YYYY-MM-DD)
     #[arg(long, value_name = "DATE")]
     pub release_date: Option<String>,
+    /// Tag name or ID to attach (repeatable)
+    #[arg(long = "tag", value_name = "NAME")]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Args)]
