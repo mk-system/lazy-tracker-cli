@@ -69,6 +69,10 @@ impl TokenStore for FileStore {
     fn describe(&self) -> &str {
         "plaintext file (LT_INSECURE_TOKEN_FILE)"
     }
+
+    fn is_secure(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

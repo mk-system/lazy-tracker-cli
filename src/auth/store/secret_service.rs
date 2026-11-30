@@ -73,6 +73,10 @@ impl TokenStore for SecretServiceStore {
     fn describe(&self) -> &str {
         "Secret Service"
     }
+
+    fn is_secure(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]

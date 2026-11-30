@@ -188,6 +188,10 @@ impl TokenStore for KeychainStore {
     fn describe(&self) -> &str {
         "macOS Keychain"
     }
+
+    fn is_secure(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
