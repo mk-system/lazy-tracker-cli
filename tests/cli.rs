@@ -1370,3 +1370,27 @@ fn a_table_without_name_columns_does_not_fetch_members() {
     assert_eq!(server.count("GET", "/api/v1/teams/core/members"), 0);
     assert!(!out.stderr.contains("Could not fetch the members"));
 }
+
+#[test]
+fn tickets_update_says_the_change_was_made_when_reading_it_back_fails() {
+    let path = format!("/api/v1/tickets/{TICKET_ID}");
+    let server = MockServer::start(vec![
+        Route::new("GET", &path)
+            .json(r#"{"team_key":"core","project_key":"web"}"#)
+            .times(1),
+        Route::new("GET", &path)
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+        Route::new("POST", &format!("{path}/assignees")).json("{}"),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "update", TICKET_ID, "--assignee", "Bob"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr
+            .contains("The ticket was changed (1 assignee(s) added), but reading it back failed")
+    );
+}

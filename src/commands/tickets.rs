@@ -441,7 +441,11 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
         }
         match updated {
             Some(ticket) if assignee_ids.is_empty() => Ok(ticket),
-            _ => endpoints::ticket(ctx, &ticket_id),
+            _ => endpoints::ticket(ctx, &ticket_id).inspect_err(|_| {
+                ctx.ui.warn(&format!(
+                    "The ticket was changed ({fields}{total} assignee(s) added), but reading it back failed. Check it with `lt tickets show`."
+                ));
+            }),
         }
     })?;
     let ticket = Directory::default().annotated(ctx, ticket);
