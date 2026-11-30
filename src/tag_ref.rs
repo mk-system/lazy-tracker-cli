@@ -1,5 +1,4 @@
-//! Tags are referred to by name or ID. Names are what people type, but they
-//! are not unique within a project, so an ID is accepted as the fallback.
+//! Tag names are not unique within a project, so a tag can also be given by its ID.
 
 use serde_json::Value;
 
@@ -32,7 +31,7 @@ fn joined<'a>(items: impl Iterator<Item = &'a str>) -> String {
         .join(", ")
 }
 
-/// IDs are not recognised by their shape because the API does not promise one.
+/// The API does not promise a format for tag IDs.
 pub fn match_tag_ids(tags: &[Value], inputs: &[String]) -> Result<Vec<String>, CliError> {
     let tags = tags_of(tags);
     let mut ids: Vec<String> = Vec::new();

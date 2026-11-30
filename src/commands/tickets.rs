@@ -189,9 +189,7 @@ fn is_release_date(raw: &str) -> bool {
         })
 }
 
-// The backend stores list_type as sent and falls back to current_backlog when
-// it is omitted, so leaving it out would put unscheduled tickets outside the
-// icebox.
+// The backend stores list_type as sent and defaults to current_backlog when it is omitted.
 fn list_type_for_state(state: &str) -> &'static str {
     match state {
         "unscheduled" => "icebox",
