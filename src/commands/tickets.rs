@@ -13,6 +13,7 @@ use crate::output::json::{print_json, print_stdout};
 use crate::output::prompt::{confirm, ensure_can_confirm};
 use crate::output::style;
 use crate::output::table::{Header, render};
+use crate::tag_ref;
 use crate::ticket_ref::{self, is_ticket_number, scope_fields};
 
 const DEFAULT_COLUMNS: [&str; 5] = ["ticketNumber", "title", "state", "projectKey", "teamKey"];
@@ -230,6 +231,11 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             }
             None => None,
         };
+        let tag_ids = if args.tags.is_empty() {
+            Vec::new()
+        } else {
+            tag_ref::resolve_tag_ids(ctx, &scope.team, &scope.project, &args.tags)?
+        };
 
         let request = TicketCreateRequest {
             title: args.title.clone(),
@@ -238,7 +244,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             state: args.state.clone(),
             list_type: list_type_for_state(&args.state).to_owned(),
             assignee_ids: Vec::new(),
-            tag_ids: Vec::new(),
+            tag_ids,
             point,
             release_date,
         };

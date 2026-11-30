@@ -11,6 +11,7 @@ mod error;
 mod log;
 mod output;
 mod skills;
+mod tag_ref;
 mod ticket_ref;
 
 #[cfg(test)]

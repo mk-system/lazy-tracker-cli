@@ -117,6 +117,10 @@ pub fn ticket_by_number(
     )
 }
 
+pub fn tags(ctx: &Context, team: &str, project: &str) -> Result<Vec<Value>, CliError> {
+    get_list(ctx, &["teams", team, "projects", project, "tags"])
+}
+
 #[derive(Debug, Serialize)]
 pub struct TicketCreateRequest {
     pub title: String,

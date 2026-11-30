@@ -29,7 +29,7 @@ CI（`.github/workflows/ci.yaml`）は ubuntu / macOS で fmt → clippy → tes
 
 - **エントリ**: `src/main.rs` が `Cli::parse()`（`src/cli.rs` に clap derive の全定義．グローバルオプション `--api-url` / `--no-color` / `--verbose` は `global = true`）→ `Context::new` → `commands::run`．各グループは `src/commands/<group>.rs`．`config:set` は `#[command(name = "config:set")]`．
 - **Context**（`src/context.rs`）: 環境変数は `main` で `Env::from_process()` が一度だけ読み，`Context` に詰める．他のモジュールは `std::env` を読まない（edition 2024 では `set_var` が unsafe で，テストから環境を差し替えられないため）．グローバル可変状態は持たない．
-- **API クライアント**（`src/api/`）: 16 operation を `endpoints.rs` に手書きしている（OpenAPI からの生成はしない）．レスポンスは `serde_json::Value` のまま `case.rs` でキーを再帰的に camelize して出力する（`humps` 2.0.1 互換．型付き struct にするとサーバーが足したフィールドが消え，stdout の契約が変わる）．`serde_json` の `preserve_order` でキー順はサーバーどおり．リクエストボディは snake_case の struct から直接組む．`client.rs` の `call` が:
+- **API クライアント**（`src/api/`）: 17 operation を `endpoints.rs` に手書きしている（OpenAPI からの生成はしない）．レスポンスは `serde_json::Value` のまま `case.rs` でキーを再帰的に camelize して出力する（`humps` 2.0.1 互換．型付き struct にするとサーバーが足したフィールドが消え，stdout の契約が変わる）．`serde_json` の `preserve_order` でキー順はサーバーどおり．リクエストボディは snake_case の struct から直接組む．`client.rs` の `call` が:
   - 非 2xx を `CliError::Api{status, body}`（メッセージはボディの `message` → `error` → `Request failed with status N`），通信失敗を `Network` に変換．
   - 401 を受けたら 1 回だけリフレッシュして再送する．再送も 401 ならエラーにするが**トークンは破棄しない**．
   - パスセグメントは `url` で percent-encode．接続 10 秒 / 全体 30 秒のタイムアウト，`User-Agent: lt/<version>`．

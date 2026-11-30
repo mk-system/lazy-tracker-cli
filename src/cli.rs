@@ -183,6 +183,9 @@ pub struct TicketsCreateArgs {
     /// Release date (YYYY-MM-DD)
     #[arg(long, value_name = "DATE")]
     pub release_date: Option<String>,
+    /// Tag name or ID to attach (repeatable)
+    #[arg(long = "tag", value_name = "NAME")]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Args)]
