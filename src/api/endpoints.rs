@@ -85,6 +85,14 @@ pub fn team_members(ctx: &Context, team: &str) -> Result<Vec<Value>, CliError> {
     get_list(ctx, &["teams", team, "members"])
 }
 
+pub fn project_members(ctx: &Context, team: &str, project: &str) -> Result<Vec<Value>, CliError> {
+    get_list(ctx, &["teams", team, "projects", project, "members"])
+}
+
+pub fn userinfo(ctx: &Context) -> Result<Value, CliError> {
+    get(ctx, &["userinfo"])
+}
+
 pub fn tickets(ctx: &Context) -> Result<Vec<Value>, CliError> {
     get_list(ctx, &["tickets"])
 }
@@ -218,6 +226,21 @@ pub fn update_ticket(
     body: &TicketUpdateRequest,
 ) -> Result<Value, CliError> {
     request(ctx, Method::Put, &["tickets", ticket_id], Some(body))
+}
+
+#[derive(Debug, Serialize)]
+pub struct AssignRequest<'a> {
+    pub assignee_id: &'a str,
+}
+
+pub fn add_assignee(ctx: &Context, ticket_id: &str, assignee_id: &str) -> Result<(), CliError> {
+    request(
+        ctx,
+        Method::Post,
+        &["tickets", ticket_id, "assignees"],
+        Some(&AssignRequest { assignee_id }),
+    )
+    .map(drop)
 }
 
 pub fn delete_ticket(ctx: &Context, ticket_id: &str) -> Result<(), CliError> {

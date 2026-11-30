@@ -1,0 +1,387 @@
+//! Tickets carry user IDs only; display names come from the member lists.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{Map, Value};
+
+use crate::api::endpoints;
+use crate::context::Context;
+use crate::error::CliError;
+use crate::output::style;
+
+pub const ME: &str = "me";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    pub user_id: String,
+    pub display_name: String,
+}
+
+pub fn parse_members(values: &[Value]) -> Vec<Member> {
+    values
+        .iter()
+        .filter_map(|value| {
+            Some(Member {
+                user_id: value.get("userId")?.as_str()?.to_owned(),
+                display_name: value
+                    .get("displayName")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn display_name<'a>(members: &'a [Member], user_id: &str) -> Option<&'a str> {
+    members
+        .iter()
+        .find(|m| m.user_id == user_id)
+        .map(|m| m.display_name.as_str())
+}
+
+/// Inserts `assignees` right after `assigneeIds` and `owner` right after
+/// `ownerId`, so the IDs stay for scripts that already read them. IDs without
+/// a known member are passed through as they are.
+pub fn annotate_with(ticket: &mut Value, members: &[Member]) {
+    let Value::Object(fields) = ticket else {
+        return;
+    };
+    let name = |id: &Value| match id.as_str() {
+        Some(id) => Value::String(display_name(members, id).unwrap_or(id).to_owned()),
+        None => id.clone(),
+    };
+    let mut assignees = fields
+        .get("assigneeIds")
+        .and_then(Value::as_array)
+        .map(|ids| Value::Array(ids.iter().map(name).collect()));
+    let mut owner = fields.get("ownerId").map(name);
+
+    let mut annotated = Map::with_capacity(fields.len() + 2);
+    for (key, value) in std::mem::take(fields) {
+        let added = match key.as_str() {
+            "assigneeIds" => assignees.take().map(|v| ("assignees", v)),
+            "ownerId" => owner.take().map(|v| ("owner", v)),
+            _ => None,
+        };
+        annotated.insert(key, value);
+        if let Some((key, value)) = added {
+            annotated.insert(key.to_owned(), value);
+        }
+    }
+    *fields = annotated;
+}
+
+fn has_user_ids(ticket: &Value) -> bool {
+    let assigned = ticket
+        .get("assigneeIds")
+        .and_then(Value::as_array)
+        .is_some_and(|ids| !ids.is_empty());
+    assigned || ticket.get("ownerId").and_then(Value::as_str).is_some()
+}
+
+/// Member lists for one invocation. A failed fetch is remembered as `None`
+/// so that a listing across many tickets warns once per team.
+#[derive(Default)]
+pub struct Directory {
+    teams: HashMap<String, Option<Vec<Member>>>,
+}
+
+impl Directory {
+    pub fn team(&mut self, ctx: &Context, team: &str) -> Result<&[Member], CliError> {
+        if !matches!(self.teams.get(team), Some(Some(_))) {
+            let members = parse_members(&endpoints::team_members(ctx, team)?);
+            self.teams.insert(team.to_owned(), Some(members));
+        }
+        Ok(self
+            .teams
+            .get(team)
+            .and_then(Option::as_deref)
+            .unwrap_or_default())
+    }
+
+    fn team_or_warn(&mut self, ctx: &Context, team: &str) -> Option<&[Member]> {
+        if !self.teams.contains_key(team) {
+            let fetched = endpoints::team_members(ctx, team).map(|v| parse_members(&v));
+            if let Err(err) = &fetched {
+                ctx.ui.warn(&style::strip_controls(&format!(
+                    "Could not fetch the members of team {team} ({err}). User IDs are shown unresolved."
+                )));
+            }
+            self.teams.insert(team.to_owned(), fetched.ok());
+        }
+        self.teams.get(team).and_then(Option::as_deref)
+    }
+
+    /// Annotation never fails the command: without a member list the IDs
+    /// themselves are shown.
+    pub fn annotate(&mut self, ctx: &Context, ticket: &mut Value) {
+        let team = ticket
+            .get("teamKey")
+            .and_then(Value::as_str)
+            .filter(|_| has_user_ids(ticket))
+            .map(str::to_owned);
+        let members = team
+            .and_then(|team| self.team_or_warn(ctx, &team))
+            .unwrap_or_default();
+        annotate_with(ticket, members);
+    }
+
+    /// The user IDs a `tickets list --assignee` filter keeps.
+    pub fn filter_ids(
+        &mut self,
+        ctx: &Context,
+        raw: &str,
+        teams: &[String],
+    ) -> Result<HashSet<String>, CliError> {
+        let names = parse_names(raw)?;
+        if teams.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let mut members = Vec::new();
+        if names.iter().any(|name| name != ME) {
+            for team in teams {
+                members.extend_from_slice(self.team(ctx, team)?);
+            }
+        }
+        let me = current_user_if_named(ctx, &names)?;
+        let scope = match teams {
+            [team] => format!("team {team}"),
+            _ => "the teams of the listed tickets".to_owned(),
+        };
+        matching_ids(&names, &members, me.as_deref(), &scope)
+    }
+}
+
+pub fn parse_names(raw: &str) -> Result<Vec<String>, CliError> {
+    let names: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if names.is_empty() {
+        return Err(CliError::usage(
+            "--assignee requires a display name, a user ID or \"me\"",
+        ));
+    }
+    Ok(names)
+}
+
+fn current_user_if_named(ctx: &Context, names: &[String]) -> Result<Option<String>, CliError> {
+    if !names.iter().any(|name| name == ME) {
+        return Ok(None);
+    }
+    endpoints::userinfo(ctx)?
+        .get("id")
+        .and_then(Value::as_str)
+        .map(|id| Some(id.to_owned()))
+        .ok_or_else(|| CliError::usage("The server returned user info without an id"))
+}
+
+fn named<'a>(members: &'a [Member], name: &str) -> Vec<&'a Member> {
+    members
+        .iter()
+        .filter(|m| m.display_name == name || m.user_id == name)
+        .collect()
+}
+
+fn not_found(name: &str, scope: &str) -> CliError {
+    CliError::usage(format!(
+        "No member named \"{name}\" in {scope}. Run `lt teams members <team>` to see the members."
+    ))
+}
+
+/// Every member a name matches, since a filter that shows too much is
+/// harmless.
+pub fn matching_ids(
+    names: &[String],
+    members: &[Member],
+    me: Option<&str>,
+    scope: &str,
+) -> Result<HashSet<String>, CliError> {
+    let mut ids = HashSet::new();
+    for name in names {
+        if name == ME {
+            ids.extend(me.map(str::to_owned));
+            continue;
+        }
+        let found = named(members, name);
+        if found.is_empty() {
+            return Err(not_found(name, scope));
+        }
+        ids.extend(found.into_iter().map(|m| m.user_id.clone()));
+    }
+    Ok(ids)
+}
+
+/// Each name must pick exactly one member: assigning everyone who shares a
+/// display name would hand the ticket to people nobody meant.
+pub fn assignable_ids(
+    names: &[String],
+    members: &[Member],
+    me: Option<&str>,
+    scope: &str,
+) -> Result<Vec<String>, CliError> {
+    let mut ids: Vec<String> = Vec::new();
+    for name in names {
+        let id = if name == ME {
+            let me = me.unwrap_or_default();
+            if !members.iter().any(|m| m.user_id == me) {
+                return Err(CliError::usage(format!("You are not a member of {scope}")));
+            }
+            me.to_owned()
+        } else {
+            match named(members, name).as_slice() {
+                [] => return Err(not_found(name, scope)),
+                [member] => member.user_id.clone(),
+                found => {
+                    return Err(CliError::usage(format!(
+                        "\"{name}\" matches {} members in {scope}. Specify the user ID instead (see `lt teams members <team>`).",
+                        found.len()
+                    )));
+                }
+            }
+        };
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
+/// Assignees are resolved against the project's members, which is exactly
+/// who the server lets a ticket be assigned to.
+pub fn resolve_assignees(
+    ctx: &Context,
+    raw: &str,
+    team: &str,
+    project: &str,
+) -> Result<Vec<String>, CliError> {
+    let names = parse_names(raw)?;
+    let members = parse_members(&endpoints::project_members(ctx, team, project)?);
+    let me = current_user_if_named(ctx, &names)?;
+    assignable_ids(
+        &names,
+        &members,
+        me.as_deref(),
+        &format!("{team}/{project}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn member(user_id: &str, display_name: &str) -> Member {
+        Member {
+            user_id: user_id.into(),
+            display_name: display_name.into(),
+        }
+    }
+
+    fn names(raw: &str) -> Vec<String> {
+        parse_names(raw).unwrap()
+    }
+
+    fn keys(value: &Value) -> Vec<String> {
+        value.as_object().unwrap().keys().cloned().collect()
+    }
+
+    #[test]
+    fn annotation_places_names_next_to_the_ids_and_keeps_the_ids() {
+        let mut ticket = json!({
+            "id": "t", "ownerId": "u1", "title": "T", "assigneeIds": ["u1", "u2"], "tagIds": []
+        });
+        annotate_with(&mut ticket, &[member("u1", "Alice"), member("u2", "Bob")]);
+
+        assert_eq!(
+            keys(&ticket),
+            [
+                "id",
+                "ownerId",
+                "owner",
+                "title",
+                "assigneeIds",
+                "assignees",
+                "tagIds"
+            ]
+        );
+        assert_eq!(ticket["owner"], "Alice");
+        assert_eq!(ticket["assignees"], json!(["Alice", "Bob"]));
+        assert_eq!(ticket["assigneeIds"], json!(["u1", "u2"]));
+    }
+
+    #[test]
+    fn annotation_shows_unknown_ids_as_they_are_and_a_missing_owner_as_null() {
+        let mut ticket = json!({"ownerId": null, "assigneeIds": ["gone"]});
+        annotate_with(&mut ticket, &[]);
+        assert_eq!(ticket["owner"], Value::Null);
+        assert_eq!(ticket["assignees"], json!(["gone"]));
+    }
+
+    #[test]
+    fn annotation_adds_nothing_the_server_did_not_send_ids_for() {
+        let mut ticket = json!({"id": "t"});
+        annotate_with(&mut ticket, &[member("u1", "Alice")]);
+        assert_eq!(ticket, json!({"id": "t"}));
+    }
+
+    #[test]
+    fn members_without_a_user_id_are_skipped() {
+        let members = parse_members(&[
+            json!({"userId": "u1", "displayName": "Alice"}),
+            json!({"displayName": "Nobody"}),
+        ]);
+        assert_eq!(members, [member("u1", "Alice")]);
+    }
+
+    #[test]
+    fn names_are_comma_separated_and_trimmed() {
+        assert_eq!(names(" Alice , me,,"), ["Alice", "me"]);
+        assert!(parse_names(" , ").is_err());
+    }
+
+    #[test]
+    fn a_filter_keeps_every_member_sharing_a_display_name() {
+        let members = [
+            member("u1", "Sam"),
+            member("u2", "Sam"),
+            member("u3", "Kim"),
+        ];
+        let ids = matching_ids(&names("Sam,me"), &members, Some("u9"), "team t").unwrap();
+        assert_eq!(ids, HashSet::from(["u1", "u2", "u9"].map(str::to_owned)));
+    }
+
+    #[test]
+    fn a_filter_rejects_a_name_nobody_has() {
+        let err = matching_ids(&names("Zed"), &[], None, "team t").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("No member named \"Zed\" in team t")
+        );
+    }
+
+    #[test]
+    fn assigning_refuses_a_display_name_shared_by_several_members() {
+        let members = [member("u1", "Sam"), member("u2", "Sam")];
+        let err = assignable_ids(&names("Sam"), &members, None, "t/p").unwrap_err();
+        assert!(err.to_string().contains("\"Sam\" matches 2 members in t/p"));
+        assert_eq!(
+            assignable_ids(&names("u2"), &members, None, "t/p").unwrap(),
+            ["u2"]
+        );
+    }
+
+    #[test]
+    fn assigning_resolves_me_only_for_a_project_member_and_drops_duplicates() {
+        let members = [member("u1", "Alice")];
+        assert_eq!(
+            assignable_ids(&names("me,Alice"), &members, Some("u1"), "t/p").unwrap(),
+            ["u1"]
+        );
+        let err = assignable_ids(&names("me"), &members, Some("u9"), "t/p").unwrap_err();
+        assert!(err.to_string().contains("You are not a member of t/p"));
+    }
+}

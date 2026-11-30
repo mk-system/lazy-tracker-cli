@@ -172,10 +172,13 @@ pub struct TicketsListArgs {
     /// Filter by list type (done, current_backlog, icebox)
     #[arg(long, value_name = "TYPE")]
     pub list_type: Option<String>,
+    /// Filter by assignees: comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
     /// Display as table instead of JSON
     #[arg(long)]
     pub table: bool,
-    /// Comma-separated columns for table (default: ticketNumber,title,state,projectKey,teamKey)
+    /// Comma-separated columns for table (default: ticketNumber,title,state,projectKey,teamKey,assignees; also: id,listType,point,ticketType,owner)
     #[arg(long, value_name = "COLS")]
     pub columns: Option<String>,
 }
@@ -209,6 +212,9 @@ pub struct TicketsCreateArgs {
     /// Tag name or ID to attach (repeatable)
     #[arg(long = "tag", value_name = "NAME")]
     pub tags: Vec<String>,
+    /// Assignees: comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -230,6 +236,9 @@ pub struct TicketsUpdateArgs {
     /// New release date (YYYY-MM-DD, use "null" to clear)
     #[arg(long, value_name = "DATE")]
     pub release_date: Option<String>,
+    /// Add assignees (existing ones are kept): comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
 }
 
 #[derive(Debug, Args)]

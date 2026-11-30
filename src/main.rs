@@ -9,6 +9,7 @@ mod config;
 mod context;
 mod error;
 mod log;
+mod members;
 mod output;
 mod skills;
 mod tag_ref;

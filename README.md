@@ -155,6 +155,10 @@ lt tickets list --state started
 # list-type でフィルタ
 lt tickets list --list-type current_backlog
 
+# 担当者でフィルタ（表示名・ユーザー ID・me をカンマ区切りで）
+lt tickets list --assignee me
+lt tickets list --assignee "s-sakuma,t-oka"
+
 # 作成
 lt tickets create --title "タイトル"
 
@@ -164,11 +168,17 @@ lt tickets create --title "タイトル" --state unscheduled --point 3
 # 作成（タグ指定）
 lt tickets create --title "タイトル" --tag bug --tag frontend
 
+# 作成（担当者を指定）
+lt tickets create --title "タイトル" --assignee me
+
 # 詳細
 lt tickets show <ticket-id>
 
 # 更新
 lt tickets update <ticket-id> --state started
+
+# 担当者を追加（既存の担当者は外れない）
+lt tickets update <ticket-id> --assignee "t-oka"
 
 # 削除
 lt tickets delete <ticket-id>
@@ -187,10 +197,17 @@ lt tickets delete <ticket-id> --force
 | `-p, --project <key>` | プロジェクトでフィルタ                                                                  |
 | `-s, --state <state>` | 状態でフィルタ (unscheduled, created, started, finished, delivered, accepted, rejected) |
 | `--list-type <type>`  | リストタイプでフィルタ (done, current_backlog, icebox)                                  |
+| `--assignee <names>`  | 担当者でフィルタ（表示名・ユーザー ID・`me` をカンマ区切り。いずれかが担当なら表示）    |
 | `--table`             | テーブル形式で表示                                                                      |
 | `--columns <cols>`    | 表示カラム (カンマ区切り)                                                               |
 
-利用可能なカラム: `id`, `ticketNumber`, `title`, `state`, `listType`, `point`, `projectKey`, `teamKey`, `ticketType`
+利用可能なカラム: `id`, `ticketNumber`, `title`, `state`, `listType`, `point`, `projectKey`, `teamKey`, `ticketType`, `assignees`, `owner`（既定は `ticketNumber,title,state,projectKey,teamKey,assignees`）
+
+#### 担当者・オーナーの表示名
+
+`tickets list` / `show` / `create` / `update` の JSON では、`assigneeIds` の直後に `assignees`（表示名の配列）、`ownerId` の直後に `owner`（表示名または `null`）を付ける。ID のフィールドはそのまま残る。表示名はチケットのチームのメンバー一覧から引き、メンバー一覧を取得できなかった場合は stderr に警告を出して ID をそのまま表示する。
+
+`--assignee` は表示名・ユーザー ID・`me`（自分）をカンマ区切りで受け付ける。`tickets create` / `update` では割り当て先のプロジェクトのメンバーから探し、同じ表示名のメンバーが複数いる場合はエラーになる（その場合はユーザー ID で指定する）。`tickets update` は担当者を**追加**するだけで、既存の担当者は外れない。名前はオプションや `.lazy-tracker.json` ではなく、チケット自身が属するプロジェクトで解決する。
 
 #### tickets create オプション
 
@@ -203,6 +220,7 @@ lt tickets delete <ticket-id> --force
 | `--point <points>`         | ストーリーポイント                          | -          |
 | `--release-date <date>`    | リリース日 (YYYY-MM-DD)                     | -          |
 | `--tag <name>`             | 付与するタグの名前または ID（複数回指定可） | -          |
+| `--assignee <names>`       | 担当者（表示名・ユーザー ID・`me`）         | -          |
 
 作成先のリストは指定できず、`--state` から決まる（`unscheduled` なら Icebox、それ以外は Current/Backlog）。
 
