@@ -180,11 +180,13 @@ fn current_user_if_named(ctx: &Context, names: &[String]) -> Result<Option<Strin
         .ok_or_else(|| CliError::usage("The server returned user info without an id"))
 }
 
+/// A user ID wins over display names: anyone can set a display name that
+/// equals someone else's ID, which would otherwise make that ID ambiguous.
 fn named<'a>(members: &'a [Member], name: &str) -> Vec<&'a Member> {
-    members
-        .iter()
-        .filter(|m| m.display_name == name || m.user_id == name)
-        .collect()
+    if let Some(member) = members.iter().find(|m| m.user_id == name) {
+        return vec![member];
+    }
+    members.iter().filter(|m| m.display_name == name).collect()
 }
 
 fn not_found(name: &str, scope: &str) -> CliError {
@@ -380,6 +382,17 @@ mod tests {
             assignable_ids(&names("u2"), &members, None, "t/p").unwrap(),
             ["u2"]
         );
+    }
+
+    #[test]
+    fn a_user_id_wins_over_a_display_name_that_copies_it() {
+        let members = [member("u1", "Alice"), member("u2", "u1")];
+        assert_eq!(
+            assignable_ids(&names("u1"), &members, None, "t/p").unwrap(),
+            ["u1"]
+        );
+        let ids = matching_ids(&names("u1"), &members, None, "team t").unwrap();
+        assert_eq!(ids, HashSet::from(["u1".to_owned()]));
     }
 
     #[test]
