@@ -97,14 +97,14 @@ lt tags list --table
 lt tags create --name bug
 
 # 改名
-lt tags update <tag-name-or-id> --name defect
+lt tags update <tag-id> --name defect
 
 # 削除（全チケットからも外れる）
-lt tags delete <tag-name-or-id>
-lt tags delete <tag-name-or-id> --force   # 確認スキップ
+lt tags delete <tag-id>
+lt tags delete <tag-id> --force   # 確認スキップ
 ```
 
-**タグの識別子:** 名前（完全一致）または ID。同名のタグが複数ある場合はエラーになるので、`lt tags list` の `id` で指定する。改名先の名前が既に使われている場合もエラーになる。
+**タグの識別子:** 名前（完全一致）または ID。タグ名は他のメンバーが自由に付けられ、`$(...)` などを含みうるので、`lt tags list` の `id` で指定する（同名のタグが複数ある場合も ID でなければエラーになる）。名前で指定するときは、後述の「コマンドに渡す文章」と同じくファイルに書き出してから `"$(cat <ファイル>)"` で渡す（`--tag` も同じ）。改名先の名前が既に使われている場合はエラーになる。
 
 ⚠️ タグの削除は、ユーザーが明示的に指示した場合にだけ行う。
 
