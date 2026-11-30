@@ -15,8 +15,6 @@ pub struct TokenData {
     pub expires_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_token_expires_at: Option<u64>,
-    #[serde(default)]
-    pub scope: String,
     /// Origin of the API that issued the tokens. Absent in tokens saved before
     /// this field existed, which are then accepted for any API URL.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,8 +39,6 @@ pub struct TokenResponse {
     pub expires_in: u64,
     #[serde(default)]
     pub refresh_token_expires_in: Option<u64>,
-    #[serde(default)]
-    pub scope: Option<String>,
 }
 
 impl TokenResponse {
@@ -66,7 +62,6 @@ impl TokenResponse {
                 .refresh_token_expires_in
                 .filter(|secs| *secs > 0)
                 .map(|secs| after_secs(now_ms, secs)),
-            scope: self.scope.unwrap_or_default(),
             api_origin,
         })
     }
@@ -93,7 +88,6 @@ mod tests {
             refresh_token: "r".into(),
             expires_at,
             refresh_token_expires_at: None,
-            scope: "read write".into(),
             api_origin: None,
         }
     }
@@ -107,10 +101,19 @@ mod tests {
 
     #[test]
     fn the_stored_json_matches_the_bun_release_format() {
-        let json = r#"{"accessToken":"a","refreshToken":"r","expiresAt":5,"refreshTokenExpiresAt":9,"scope":"read write"}"#;
+        let json =
+            r#"{"accessToken":"a","refreshToken":"r","expiresAt":5,"refreshTokenExpiresAt":9}"#;
         let parsed: TokenData = serde_json::from_str(json).unwrap();
         assert_eq!(parsed.refresh_token_expires_at, Some(9));
         assert_eq!(serde_json::to_string(&parsed).unwrap(), json);
+    }
+
+    #[test]
+    fn tokens_stored_with_a_scope_still_load_and_are_saved_without_it() {
+        let json = r#"{"accessToken":"a","refreshToken":"r","expiresAt":5,"scope":"read write"}"#;
+        let parsed: TokenData = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.access_token, "a");
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("scope"));
     }
 
     #[test]

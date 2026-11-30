@@ -247,7 +247,6 @@ mod tests {
             refresh_token: refresh.into(),
             expires_at,
             refresh_token_expires_at: None,
-            scope: "read write".into(),
             api_origin: None,
         }
     }

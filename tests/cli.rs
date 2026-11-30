@@ -407,6 +407,7 @@ fn auth_status_shows_utc_expiry_and_the_plaintext_storage() {
         out.stdout
             .contains("Access token expires: 2100-01-01T00:00:00Z (in ")
     );
+    assert!(!out.stdout.contains("Scopes"));
     assert!(
         out.stdout
             .contains("Token storage: plaintext file (LT_INSECURE_TOKEN_FILE)")
@@ -448,8 +449,14 @@ fn auth_login_completes_the_device_flow_and_stores_tokens_privately() {
         & 0o777;
     assert_eq!(mode, 0o600);
 
-    let polls = server.requests();
-    let body: Value = serde_json::from_str(&polls[1].body).unwrap();
+    let requests = server.requests();
+    let device_code: Value = serde_json::from_str(&requests[0].body).unwrap();
+    assert_eq!(
+        device_code,
+        serde_json::json!({ "client_id": "lazy-tracker-cli" })
+    );
+    assert!(tokens.get("scope").is_none());
+    let body: Value = serde_json::from_str(&requests[1].body).unwrap();
     assert_eq!(
         body["grant_type"],
         "urn:ietf:params:oauth:grant-type:device_code"

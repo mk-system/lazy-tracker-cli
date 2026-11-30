@@ -73,7 +73,6 @@ impl TestEnv {
             "accessToken": format!("access-for-{refresh_token}"),
             "refreshToken": refresh_token,
             "expiresAt": expires_at,
-            "scope": "read write",
             "apiOrigin": origin,
         });
         self.write_raw_tokens(&tokens.to_string());
