@@ -387,19 +387,6 @@ fn ticket_assignees(ctx: &Context, ticket: &Value, raw: &str) -> Result<Vec<Stri
     resolve_assignees(ctx, raw, &team, &project)
 }
 
-/// The server has no way to apply the fields and several assignees at once,
-/// so a failure midway leaves earlier changes in place.
-fn partial_update_notice(updated: Option<&Value>, added: usize, total: usize) -> String {
-    let fields = if updated.is_some() {
-        "fields updated, "
-    } else {
-        ""
-    };
-    format!(
-        "The ticket was partly changed before the failure ({fields}{added} of {total} assignee(s) added). Check it with `lt tickets show`."
-    )
-}
-
 fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
     let request = build_update(&args)?;
     if request.is_none() && args.assignee.is_none() {
@@ -435,13 +422,19 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
         let updated = request
             .map(|request| endpoints::update_ticket(ctx, &ticket_id, &request))
             .transpose()?;
+        // The server has no way to apply the fields and several assignees at
+        // once, so a failure midway leaves the earlier changes in place.
+        let fields = if updated.is_some() {
+            "fields updated, "
+        } else {
+            ""
+        };
+        let total = assignee_ids.len();
         for (added, assignee_id) in assignee_ids.iter().enumerate() {
             endpoints::add_assignee(ctx, &ticket_id, assignee_id).inspect_err(|_| {
-                if updated.is_some() || added > 0 {
-                    ctx.ui.warn(&partial_update_notice(
-                        updated.as_ref(),
-                        added,
-                        assignee_ids.len(),
+                if !fields.is_empty() || added > 0 {
+                    ctx.ui.warn(&format!(
+                        "The ticket was partly changed before the failure ({fields}{added} of {total} assignee(s) added). Check it with `lt tickets show`."
                     ));
                 }
             })?;
