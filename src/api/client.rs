@@ -213,7 +213,6 @@ mod tests {
             refresh_token: "refresh-1".into(),
             expires_at: now_ms() + 3_600_000,
             refresh_token_expires_at: None,
-            scope: "read write".into(),
             api_origin: None,
         }
     }

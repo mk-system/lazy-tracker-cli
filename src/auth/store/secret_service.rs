@@ -88,7 +88,6 @@ mod tests {
             refresh_token: "r".into(),
             expires_at: 1,
             refresh_token_expires_at: None,
-            scope: "read write".into(),
             api_origin: None,
         };
         let _ = store.clear();

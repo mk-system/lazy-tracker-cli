@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::auth::CLIENT_ID;
 use crate::auth::oauth::{self, OAuthError};
 use crate::auth::session;
 use crate::auth::token::{TokenData, TokenResponse, now_ms};
-use crate::auth::{CLIENT_ID, DEFAULT_SCOPES};
 use crate::config::api_url;
 use crate::context::Context;
 use crate::error::CliError;
@@ -43,7 +43,7 @@ impl DeviceCode {
 }
 
 pub fn request_device_code(ctx: &Context) -> Result<DeviceCode, CliError> {
-    let body = json!({ "client_id": CLIENT_ID, "scope": DEFAULT_SCOPES });
+    let body = json!({ "client_id": CLIENT_ID });
     let response = oauth::post(ctx, &["device", "code"], &body, |e| {
         format!("Failed to connect to API: {e}")
     })?;

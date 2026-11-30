@@ -138,7 +138,6 @@ mod tests {
             refresh_token: "newer-r".into(),
             expires_at: 2,
             refresh_token_expires_at: None,
-            scope: "read write".into(),
             api_origin: None,
         }
     }
