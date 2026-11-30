@@ -230,6 +230,52 @@ fn tickets_update_sends_null_to_clear_point_and_release_date() {
     assert_eq!(out.json(), json!({"ticket":{"id":"x","point":null}}));
 }
 
+const CREATE_PATH: &str = "/api/v1/teams/core/projects/web/tickets";
+
+fn create_body(server: &MockServer) -> Value {
+    let request = server
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST" && r.path == CREATE_PATH)
+        .expect("a create request");
+    serde_json::from_str(&request.body).unwrap()
+}
+
+#[test]
+fn tickets_create_derives_the_list_from_the_state() {
+    for (state, list_type) in [("unscheduled", "icebox"), ("started", "current_backlog")] {
+        let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+        let env = logged_in(&server);
+
+        let out = env.run(&[
+            "tickets", "create", "-t", "core", "-p", "web", "--title", "T", "--state", state,
+        ]);
+        out.assert_success();
+        assert_eq!(create_body(&server)["list_type"], list_type);
+    }
+}
+
+#[test]
+fn tickets_create_no_longer_accepts_a_list_type() {
+    let server = MockServer::start(vec![]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "create",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--title",
+        "T",
+        "--list-type",
+        "done",
+    ]);
+    assert_eq!(out.code, Some(2));
+    assert!(server.requests().is_empty());
+}
+
 #[test]
 fn tickets_update_rejects_a_point_with_trailing_garbage() {
     let server = MockServer::start(vec![]);

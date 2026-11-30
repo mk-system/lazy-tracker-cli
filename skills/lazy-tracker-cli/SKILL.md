@@ -74,14 +74,15 @@ lt tickets delete <ticket-id-or-number> --force   # 確認スキップ
 **チケットの識別子:** UUID またはチケット番号（数字のみ）。チケット番号を使う場合は team/project の設定が必要。
 
 **state の値:** `unscheduled`, `created`, `started`, `finished`, `delivered`, `accepted`, `rejected`
-**list-type の値:** `done`, `current_backlog`, `icebox`
+**list-type の値:** `done`, `current_backlog`, `icebox`（`tickets list` のフィルタ専用）
 **type の値:** `normal`, `release`
 
 **tickets create のデフォルト値:**
 
 - state: `created`
-- list-type: `current_backlog`
 - type: `normal`
+
+⚠️ `tickets create` に `--list-type` は無い。作成先のリストは state から決まる（`--state unscheduled` なら icebox、それ以外は current_backlog）。
 
 ### コメント
 

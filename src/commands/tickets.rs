@@ -18,7 +18,6 @@ use crate::ticket_ref::{self, is_ticket_number, scope_fields};
 const DEFAULT_COLUMNS: [&str; 5] = ["ticketNumber", "title", "state", "projectKey", "teamKey"];
 const CREATE_TYPES: [&str; 2] = ["normal", "release"];
 const CREATE_STATES: [&str; 3] = ["unscheduled", "created", "started"];
-const CREATE_LIST_TYPES: [&str; 3] = ["done", "current_backlog", "icebox"];
 const UPDATE_STATES: [&str; 6] = [
     "created",
     "started",
@@ -189,6 +188,16 @@ fn is_release_date(raw: &str) -> bool {
         })
 }
 
+// The backend stores list_type as sent and falls back to current_backlog when
+// it is omitted, so leaving it out would put unscheduled tickets outside the
+// icebox.
+fn list_type_for_state(state: &str) -> &'static str {
+    match state {
+        "unscheduled" => "icebox",
+        _ => "current_backlog",
+    }
+}
+
 fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let scope = resolve_team_project(
         args.team.as_deref(),
@@ -206,7 +215,6 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let ticket = with_spinner(ctx, "Creating ticket...", "Failed to create ticket", || {
         one_of(&args.ticket_type, &CREATE_TYPES, "Invalid ticket type")?;
         one_of(&args.state, &CREATE_STATES, "Invalid initial state")?;
-        one_of(&args.list_type, &CREATE_LIST_TYPES, "Invalid list type")?;
 
         let point = match args.point.as_deref().filter(|p| !p.is_empty()) {
             Some(raw) => Some(
@@ -228,7 +236,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             description: args.description.clone().unwrap_or_default(),
             ticket_type: args.ticket_type.clone(),
             state: args.state.clone(),
-            list_type: args.list_type.clone(),
+            list_type: list_type_for_state(&args.state).to_owned(),
             assignee_ids: Vec::new(),
             tag_ids: Vec::new(),
             point,
@@ -392,6 +400,13 @@ mod tests {
         assert_eq!(parse_point("-1"), None);
         assert_eq!(parse_point("1.5"), None);
         assert_eq!(parse_point("99999999999"), None);
+    }
+
+    #[test]
+    fn created_tickets_go_to_the_icebox_only_when_unscheduled() {
+        assert_eq!(list_type_for_state("unscheduled"), "icebox");
+        assert_eq!(list_type_for_state("created"), "current_backlog");
+        assert_eq!(list_type_for_state("started"), "current_backlog");
     }
 
     #[test]
