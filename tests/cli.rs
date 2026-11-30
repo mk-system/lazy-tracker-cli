@@ -1318,3 +1318,36 @@ fn tickets_list_assignee_me_works_without_member_access() {
         1
     );
 }
+
+#[test]
+fn tickets_update_that_fails_midway_says_what_was_already_changed() {
+    let path = format!("/api/v1/tickets/{TICKET_ID}");
+    let assignees = format!("{path}/assignees");
+    let server = MockServer::start(vec![
+        Route::new("GET", &path).json(r#"{"team_key":"core","project_key":"web"}"#),
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+        Route::new("PUT", &path).json(r#"{"id":"x"}"#),
+        Route::new("POST", &assignees).json("{}").times(1),
+        Route::new("POST", &assignees)
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "update",
+        TICKET_ID,
+        "--state",
+        "started",
+        "--assignee",
+        "Alice,Bob",
+    ]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr.contains(
+            "partly changed before the failure (fields updated, 1 of 2 assignee(s) added)"
+        )
+    );
+}
