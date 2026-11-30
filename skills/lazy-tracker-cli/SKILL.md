@@ -82,7 +82,7 @@ lt tickets delete <ticket-id-or-number> --force   # 確認スキップ
 **type の値:** `normal`, `release`
 **tag の値:** プロジェクトに存在するタグの名前（完全一致）または ID。存在しないタグを指定するとエラーになり、チケットは作成されない。
 
-**担当者:** チケットの JSON には `assigneeIds` / `ownerId` に加えて表示名の `assignees` / `owner` が付く。`--assignee` に同じ表示名のメンバーが複数いるとエラーになるので、`lt teams members <team-key>` でユーザー ID を調べて指定する。
+**担当者:** チケットの JSON には `assigneeIds` / `ownerId` に加えて表示名の `assignees` / `owner` が付く。`tickets create` / `update` の `--assignee` に、同じ表示名のメンバーが複数いる名前を指定するとエラーになるので、`lt teams members <team-key>` でユーザー ID を調べて指定する。`tickets list --assignee` は同じ表示名のメンバー全員のチケットを返す。
 
 **tickets create のデフォルト値:**
 
