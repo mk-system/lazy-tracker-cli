@@ -389,8 +389,8 @@ fn ticket_assignees(ctx: &Context, ticket: &Value, raw: &str) -> Result<Vec<Stri
 
 /// The server has no way to apply the fields and several assignees at once,
 /// so a failure midway leaves earlier changes in place.
-fn partial_update_notice(fields_updated: bool, added: usize, total: usize) -> String {
-    let fields = if fields_updated {
+fn partial_update_notice(updated: Option<&Value>, added: usize, total: usize) -> String {
+    let fields = if updated.is_some() {
         "fields updated, "
     } else {
         ""
@@ -439,7 +439,7 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
             endpoints::add_assignee(ctx, &ticket_id, assignee_id).inspect_err(|_| {
                 if updated.is_some() || added > 0 {
                     ctx.ui.warn(&partial_update_notice(
-                        updated.is_some(),
+                        updated.as_ref(),
                         added,
                         assignee_ids.len(),
                     ));
