@@ -41,9 +41,8 @@ fn display_name<'a>(members: &'a [Member], user_id: &str) -> Option<&'a str> {
         .filter(|name| !name.is_empty())
 }
 
-/// Inserts `assignees` right after `assigneeIds` and `owner` right after
-/// `ownerId`, so the IDs stay for scripts that already read them. IDs without
-/// a known member are passed through as they are.
+/// The IDs are kept next to the names for scripts that already read them;
+/// IDs without a known member are passed through as they are.
 pub fn annotated_with(ticket: Value, members: &[Member]) -> Value {
     let Value::Object(fields) = ticket else {
         return ticket;
@@ -81,8 +80,8 @@ fn has_user_ids(ticket: &Value) -> bool {
     assigned || ticket.get("ownerId").and_then(Value::as_str).is_some()
 }
 
-/// Member lists for one invocation. Teams whose list could not be fetched
-/// are remembered so that a listing across many tickets warns once per team.
+/// Teams whose list could not be fetched are remembered so that a listing
+/// across many tickets warns once per team.
 #[derive(Default)]
 pub struct Directory {
     teams: HashMap<String, Vec<Member>>,
@@ -128,7 +127,6 @@ impl Directory {
         annotated_with(ticket, members)
     }
 
-    /// The user IDs a `tickets list --assignee` filter keeps.
     pub fn filter_ids(
         &mut self,
         ctx: &Context,
