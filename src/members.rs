@@ -81,37 +81,37 @@ fn has_user_ids(ticket: &Value) -> bool {
     assigned || ticket.get("ownerId").and_then(Value::as_str).is_some()
 }
 
-/// Member lists for one invocation. A failed fetch is remembered as `None`
-/// so that a listing across many tickets warns once per team.
+/// Member lists for one invocation. Teams whose list could not be fetched
+/// are remembered so that a listing across many tickets warns once per team.
 #[derive(Default)]
 pub struct Directory {
-    teams: HashMap<String, Option<Vec<Member>>>,
+    teams: HashMap<String, Vec<Member>>,
+    unavailable: HashSet<String>,
 }
 
 impl Directory {
     pub fn team(&mut self, ctx: &Context, team: &str) -> Result<&[Member], CliError> {
-        if !matches!(self.teams.get(team), Some(Some(_))) {
+        if !self.teams.contains_key(team) {
             let members = parse_members(&endpoints::team_members(ctx, team)?);
-            self.teams.insert(team.to_owned(), Some(members));
+            self.teams.insert(team.to_owned(), members);
         }
-        Ok(self
-            .teams
-            .get(team)
-            .and_then(Option::as_deref)
-            .unwrap_or_default())
+        Ok(&self.teams[team])
     }
 
     fn team_or_warn(&mut self, ctx: &Context, team: &str) -> Option<&[Member]> {
-        if !self.teams.contains_key(team) {
-            let fetched = endpoints::team_members(ctx, team).map(|v| parse_members(&v));
-            if let Err(err) = &fetched {
+        if self.unavailable.contains(team) {
+            return None;
+        }
+        match self.team(ctx, team) {
+            Ok(_) => self.teams.get(team).map(Vec::as_slice),
+            Err(err) => {
                 ctx.ui.warn(&style::strip_controls(&format!(
                     "Could not fetch the members of team {team} ({err}). User IDs are shown unresolved."
                 )));
+                self.unavailable.insert(team.to_owned());
+                None
             }
-            self.teams.insert(team.to_owned(), fetched.ok());
         }
-        self.teams.get(team).and_then(Option::as_deref)
     }
 
     /// Annotation never fails the command: without a member list the IDs
