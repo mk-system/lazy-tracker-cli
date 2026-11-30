@@ -1351,3 +1351,22 @@ fn tickets_update_that_fails_midway_says_what_was_already_changed() {
         )
     );
 }
+
+#[test]
+fn a_table_without_name_columns_does_not_fetch_members() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "list",
+        "--table",
+        "--columns",
+        "ticketNumber,title",
+    ]);
+    out.assert_success();
+    assert_eq!(server.count("GET", "/api/v1/teams/core/members"), 0);
+    assert!(!out.stderr.contains("Could not fetch the members"));
+}

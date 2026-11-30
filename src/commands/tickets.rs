@@ -116,18 +116,23 @@ fn list(ctx: &Context, args: &TicketsListArgs) -> Result<(), CliError> {
                 })
         });
     }
-    let tickets: Vec<Value> = tickets
-        .into_iter()
-        .map(|ticket| directory.annotated(ctx, ticket))
-        .collect();
+    let columns: Option<Vec<String>> = args.table.then(|| match &args.columns {
+        Some(cols) => cols.split(',').map(|c| c.trim().to_owned()).collect(),
+        None => DEFAULT_COLUMNS.map(str::to_owned).to_vec(),
+    });
+    let shows_names = columns
+        .as_ref()
+        .is_none_or(|cols| cols.iter().any(|c| c == "assignees" || c == "owner"));
+    if shows_names {
+        tickets = tickets
+            .into_iter()
+            .map(|ticket| directory.annotated(ctx, ticket))
+            .collect();
+    }
     ctx.ui
         .succeed_spinner(&format!("Found {} ticket(s)", tickets.len()));
 
-    if args.table {
-        let columns: Vec<String> = match &args.columns {
-            Some(cols) => cols.split(',').map(|c| c.trim().to_owned()).collect(),
-            None => DEFAULT_COLUMNS.map(str::to_owned).to_vec(),
-        };
+    if let Some(columns) = columns {
         print_stdout(&ticket_table(&tickets, &columns), ctx.ui.color());
         return Ok(());
     }
