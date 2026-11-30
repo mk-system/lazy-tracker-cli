@@ -38,6 +38,7 @@ fn display_name<'a>(members: &'a [Member], user_id: &str) -> Option<&'a str> {
         .iter()
         .find(|m| m.user_id == user_id)
         .map(|m| m.display_name.as_str())
+        .filter(|name| !name.is_empty())
 }
 
 /// Inserts `assignees` right after `assigneeIds` and `owner` right after
@@ -319,6 +320,13 @@ mod tests {
         annotate_with(&mut ticket, &[]);
         assert_eq!(ticket["owner"], Value::Null);
         assert_eq!(ticket["assignees"], json!(["gone"]));
+    }
+
+    #[test]
+    fn annotation_shows_the_id_of_a_member_without_a_display_name() {
+        let mut ticket = json!({"assigneeIds": ["u1"]});
+        annotate_with(&mut ticket, &parse_members(&[json!({"userId": "u1"})]));
+        assert_eq!(ticket["assignees"], json!(["u1"]));
     }
 
     #[test]
