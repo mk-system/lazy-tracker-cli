@@ -1004,3 +1004,27 @@ fn tags_take_team_and_project_from_the_project_file_and_say_so() {
     assert!(out.stderr.contains("Using team core / project web from "));
     assert!(out.stderr.contains("/work/.lazy-tracker.json"));
 }
+
+const CORE_MEMBERS_BODY: &str = r#"[
+  {"user_id":"u-alice","display_name":"Alice","email":"a@example.com","role":"owner"},
+  {"user_id":"u-bob","display_name":"Bob","email":"b@example.com","role":"member"}
+]"#;
+
+#[test]
+fn teams_members_lists_display_names_with_user_ids() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["teams", "members", "core"]);
+    out.assert_success();
+    let lines: Vec<_> = out.stdout.lines().filter(|l| !l.is_empty()).collect();
+    assert!(lines[0].starts_with("Display Name"));
+    assert!(lines[2].starts_with("Alice") && lines[2].trim_end().ends_with("u-alice"));
+
+    let json = env.run(&["teams", "members", "core", "--json"]);
+    json.assert_success();
+    assert_eq!(json.json()[1]["displayName"], "Bob");
+    assert_eq!(json.json()[1]["role"], "member");
+}

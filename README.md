@@ -237,6 +237,17 @@ lt tags delete defect --force
 - `update` は、改名先の名前を別のタグ（または対象自身）が既に使っていればエラーにし、変更を送らない。
 - `delete` はそのタグを全チケットから外すため、確認プロンプトを出す。
 
+### チーム
+
+```bash
+# 所属チームの一覧
+lt teams
+
+# チームのメンバー一覧（表示名とユーザー ID の対応）
+lt teams members <team-key>
+lt teams members <team-key> --json
+```
+
 ### コメント
 
 ```bash

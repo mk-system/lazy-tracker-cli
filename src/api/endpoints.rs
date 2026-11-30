@@ -81,6 +81,10 @@ pub fn team_projects(ctx: &Context, team: &str) -> Result<Vec<Value>, CliError> 
     get_list(ctx, &["projects", "team", team])
 }
 
+pub fn team_members(ctx: &Context, team: &str) -> Result<Vec<Value>, CliError> {
+    get_list(ctx, &["teams", team, "members"])
+}
+
 pub fn tickets(ctx: &Context) -> Result<Vec<Value>, CliError> {
     get_list(ctx, &["tickets"])
 }

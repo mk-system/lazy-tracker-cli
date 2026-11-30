@@ -139,6 +139,13 @@ lt tickets list --table --columns ticketNumber,title,state  # カラム指定
 
 利用可能なカラム: `id`, `ticketNumber`, `title`, `state`, `listType`, `point`, `projectKey`, `teamKey`, `ticketType`
 
+### チーム
+
+```bash
+lt teams                          # 所属チームの一覧
+lt teams members <team-key>       # メンバーの表示名とユーザー ID
+```
+
 ### スキル管理
 
 コーディングエージェントに本スキルをインストールする。対応エージェント: `claude-code`, `codex`, `copilot`, `cursor`
