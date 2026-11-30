@@ -818,3 +818,189 @@ fn skills_uninstall_removes_the_skill_directory() {
     out.assert_success();
     assert!(!target.join("lazy-tracker-cli").exists());
 }
+
+const DUP_TAGS_BODY: &str = r#"[{"id":"id-1","name":"dup"},{"id":"id-2","name":"dup"}]"#;
+
+fn body_of(request: &server::Recorded) -> Value {
+    serde_json::from_str(&request.body).unwrap()
+}
+
+fn tag_path(id: &str) -> String {
+    format!("{TAGS_PATH}/{id}")
+}
+
+fn tags_run(server: &MockServer, args: &[&str]) -> env::Outcome {
+    let env = logged_in(server);
+    let mut all = vec!["tags"];
+    all.extend_from_slice(args);
+    all.extend_from_slice(&["-t", "core", "-p", "web"]);
+    env.run(&all)
+}
+
+#[test]
+fn tags_list_leads_with_team_and_project_and_camelizes_the_tags() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(r#"[{"id":"id-bug","name":"bug","project_id":"p1"}]"#),
+    ]);
+
+    let out = tags_run(&server, &["list"]);
+    out.assert_success();
+    let json = out.json();
+
+    let keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys, ["team", "project", "count", "tags"]);
+    assert_eq!(json["count"], 1);
+    assert_eq!(json["tags"][0]["projectId"], "p1");
+    assert!(out.stderr.contains("Found 1 tag(s)"));
+}
+
+#[test]
+fn tags_list_table_says_so_when_there_are_no_tags() {
+    let server = MockServer::start(vec![Route::new("GET", TAGS_PATH).json("[]")]);
+
+    let out = tags_run(&server, &["list", "--table"]);
+    out.assert_success();
+    assert_eq!(out.stdout.trim(), "No tags found.");
+}
+
+#[test]
+fn tags_without_team_or_project_fail_with_guidance_before_any_request() {
+    let server = MockServer::start(vec![]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tags", "list"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("Team and project are required"));
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn tags_create_posts_the_trimmed_name() {
+    let server = MockServer::start(vec![
+        Route::new("POST", TAGS_PATH).json(r#"{"id":"id-bug","name":"bug"}"#),
+    ]);
+
+    let out = tags_run(&server, &["create", "--name", "  bug "]);
+    out.assert_success();
+    assert_eq!(
+        out.json(),
+        json!({"team": "core", "project": "web", "tag": {"id": "id-bug", "name": "bug"}})
+    );
+    assert_eq!(body_of(&server.requests()[0]), json!({"name": "bug"}));
+}
+
+#[test]
+fn tags_create_with_a_blank_name_sends_nothing() {
+    let server = MockServer::start(vec![]);
+
+    let out = tags_run(&server, &["create", "--name", "   "]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("Tag name cannot be empty"));
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn tags_update_renames_the_tag_found_by_name() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(TAGS_BODY),
+        Route::new("PUT", &tag_path("id-bug")).json(r#"{"id":"id-bug","name":"defect"}"#),
+    ]);
+
+    let out = tags_run(&server, &["update", "bug", "--name", "defect"]);
+    out.assert_success();
+    assert_eq!(out.json()["tag"]["name"], "defect");
+    let put = server
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "PUT")
+        .unwrap();
+    assert_eq!(body_of(&put), json!({"name": "defect"}));
+}
+
+#[test]
+fn tags_update_to_a_name_already_in_use_is_refused_without_a_put() {
+    let server = MockServer::start(vec![Route::new("GET", TAGS_PATH).json(TAGS_BODY)]);
+
+    let out = tags_run(&server, &["update", "bug", "--name", "frontend"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .contains("A tag named \"frontend\" already exists in this project.")
+    );
+    assert_eq!(server.count("PUT", &tag_path("id-bug")), 0);
+}
+
+#[test]
+fn tags_update_of_a_name_shared_by_several_tags_needs_the_id() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(DUP_TAGS_BODY).times(2),
+        Route::new("PUT", &tag_path("id-2")).json(r#"{"id":"id-2","name":"new"}"#),
+    ]);
+
+    let out = tags_run(&server, &["update", "dup", "--name", "new"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .contains("Specify the tag ID instead: id-1, id-2")
+    );
+    assert_eq!(server.count("PUT", &tag_path("id-2")), 0);
+
+    tags_run(&server, &["update", "id-2", "--name", "new"]).assert_success();
+    assert_eq!(server.count("PUT", &tag_path("id-2")), 1);
+}
+
+#[test]
+fn tags_delete_without_a_terminal_or_force_refuses_before_any_request() {
+    let server = MockServer::start(vec![]);
+
+    let out = tags_run(&server, &["delete", "bug"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("--force"));
+    assert!(server.requests().is_empty());
+}
+
+#[test]
+fn tags_delete_with_force_deletes_the_tag_found_by_name() {
+    let server = MockServer::start(vec![
+        Route::new("GET", TAGS_PATH).json(TAGS_BODY),
+        Route::new("DELETE", &tag_path("id-ui"))
+            .status(204)
+            .text("text/plain", ""),
+    ]);
+
+    let out = tags_run(&server, &["delete", "frontend", "--force"]);
+    out.assert_success();
+    assert_eq!(
+        out.json(),
+        json!({"team": "core", "project": "web", "deleted": true, "tagId": "id-ui", "name": "frontend"})
+    );
+    assert_eq!(server.count("DELETE", &tag_path("id-ui")), 1);
+}
+
+#[test]
+fn tags_delete_of_an_unknown_or_shared_name_deletes_nothing() {
+    for (body, input) in [(TAGS_BODY, "docs"), (DUP_TAGS_BODY, "dup")] {
+        let server = MockServer::start(vec![Route::new("GET", TAGS_PATH).json(body)]);
+
+        let out = tags_run(&server, &["delete", input, "--force"]);
+        assert_eq!(out.code, Some(1));
+        assert!(server.requests().iter().all(|r| r.method == "GET"));
+    }
+}
+
+#[test]
+fn tags_take_team_and_project_from_the_project_file_and_say_so() {
+    let server = MockServer::start(vec![Route::new("GET", TAGS_PATH).json("[]")]);
+    let env = logged_in(&server);
+    fs::write(
+        env.work.join(".lazy-tracker.json"),
+        r#"{"team":"core","project":"web"}"#,
+    )
+    .unwrap();
+
+    let out = env.run(&["tags", "list"]);
+    out.assert_success();
+    assert_eq!(out.json()["project"], "web");
+    assert!(out.stderr.contains("Using team core / project web from "));
+    assert!(out.stderr.contains("/work/.lazy-tracker.json"));
+}

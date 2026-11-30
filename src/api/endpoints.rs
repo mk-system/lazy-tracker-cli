@@ -122,6 +122,45 @@ pub fn tags(ctx: &Context, team: &str, project: &str) -> Result<Vec<Value>, CliE
 }
 
 #[derive(Debug, Serialize)]
+pub struct TagName<'a> {
+    pub name: &'a str,
+}
+
+pub fn create_tag(ctx: &Context, team: &str, project: &str, name: &str) -> Result<Value, CliError> {
+    request(
+        ctx,
+        Method::Post,
+        &["teams", team, "projects", project, "tags"],
+        Some(&TagName { name }),
+    )
+}
+
+pub fn update_tag(
+    ctx: &Context,
+    team: &str,
+    project: &str,
+    tag_id: &str,
+    name: &str,
+) -> Result<Value, CliError> {
+    request(
+        ctx,
+        Method::Put,
+        &["teams", team, "projects", project, "tags", tag_id],
+        Some(&TagName { name }),
+    )
+}
+
+pub fn delete_tag(ctx: &Context, team: &str, project: &str, tag_id: &str) -> Result<(), CliError> {
+    request::<()>(
+        ctx,
+        Method::Delete,
+        &["teams", team, "projects", project, "tags", tag_id],
+        None,
+    )
+    .map(drop)
+}
+
+#[derive(Debug, Serialize)]
 pub struct TicketCreateRequest {
     pub title: String,
     pub description: String,

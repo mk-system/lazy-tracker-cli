@@ -129,7 +129,7 @@ lt config
 
 各ソースから team/project を個別に取得してマージする。例えば、グローバルに `default-team` を設定し、`.lazy-tracker.json` で `project` のみ指定すると、両方が組み合わされる。
 
-`.lazy-tracker.json` は、カレントディレクトリから上へ向かって git リポジトリのルートまで探す（リポジトリの外ではホームディレクトリまで）。リポジトリより上の階層にあるファイルは、勝手には読まない。複数のリポジトリで 1 つのファイルを共有したい場合は、環境変数 `LT_PROJECT_FILE` でそのファイルのパスを指定する。ファイルが壊れている（JSON として読めない、`team` / `project` が文字列でない、通常のファイルでない、64 KiB を超える）場合はエラーになるので、修正するか削除する。チケット番号で操作するときや `tickets create` で、team/project を `.lazy-tracker.json` から決めた場合は、使ったファイルのパスを stderr に表示する。
+`.lazy-tracker.json` は、カレントディレクトリから上へ向かって git リポジトリのルートまで探す（リポジトリの外ではホームディレクトリまで）。リポジトリより上の階層にあるファイルは、勝手には読まない。複数のリポジトリで 1 つのファイルを共有したい場合は、環境変数 `LT_PROJECT_FILE` でそのファイルのパスを指定する。ファイルが壊れている（JSON として読めない、`team` / `project` が文字列でない、通常のファイルでない、64 KiB を超える）場合はエラーになるので、修正するか削除する。チケット番号で操作するとき、`tickets create`、`tags` の各コマンドで、team/project を `.lazy-tracker.json` から決めた場合は、使ったファイルのパスを stderr に表示する。
 
 ## 使い方
 
@@ -177,7 +177,7 @@ lt tickets delete <ticket-id>
 lt tickets delete <ticket-id> --force
 ```
 
-削除の確認プロンプトは端末からの入力を前提とする。stdin が端末でない（パイプ・エージェントからの実行など）場合は `--force` を付けないとエラーで終了する（`comments delete` / `skills uninstall` も同じ）。
+削除の確認プロンプトは端末からの入力を前提とする。stdin が端末でない（パイプ・エージェントからの実行など）場合は `--force` を付けないとエラーで終了する（`tags delete` / `comments delete` / `skills uninstall` も同じ）。
 
 #### tickets list オプション
 
@@ -207,6 +207,35 @@ lt tickets delete <ticket-id> --force
 作成先のリストは指定できず、`--state` から決まる（`unscheduled` なら Icebox、それ以外は Current/Backlog）。
 
 `--tag` はタグ名（完全一致）で照合し、一致しなければタグ ID として照合する。存在しないタグ、同名のタグが複数あるタグ、あるタグの名前と別のタグの ID の両方に一致する値を指定するとエラーになり、チケットは作成されない。存在しないタグは自動作成しない。
+
+### タグ
+
+```bash
+# 一覧（JSON 出力）
+lt tags list
+
+# テーブル表示
+lt tags list --table
+
+# 作成（同名のタグがあれば、そのタグを返す）
+lt tags create --name bug
+
+# 改名（対象はタグ名またはタグ ID）
+lt tags update bug --name defect
+
+# 削除（全チケットからも外れる）
+lt tags delete defect
+
+# 削除（確認スキップ）
+lt tags delete defect --force
+```
+
+すべてのコマンドが `--team` / `--project`（`-t` / `-p`）を受け付け、`tickets create` と同じ規則で team/project を解決する。
+
+- `update` / `delete` の対象は `--tag` と同じ規則で照合する（名前の完全一致を優先し、次に ID。同名のタグが複数ある場合や、あるタグの名前と別のタグの ID の両方に一致する場合はエラーになるので、ID で指定する）。
+- タグ名は前後の空白を取り除いて送る。空文字と 255 文字を超える名前はエラーになる。
+- `update` は、改名先の名前を別のタグ（または対象自身）が既に使っていればエラーにし、変更を送らない。
+- `delete` はそのタグを全チケットから外すため、確認プロンプトを出す。
 
 ### コメント
 
