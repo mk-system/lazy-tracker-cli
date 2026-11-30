@@ -62,8 +62,7 @@ fn find_tag<'a>(tags: &'a [Value], input: &str) -> Result<&'a Value, CliError> {
         .expect("match_tag_ids returns IDs taken from the list"))
 }
 
-// The backend answers a rename to a taken name with a bare 404, which reads
-// as "tag not found", so the clash is caught before the PUT.
+// The backend answers a rename to a taken name with a bare 404, which reads as "tag not found".
 fn ensure_name_available(tags: &[Value], name: &str) -> Result<(), CliError> {
     if tags
         .iter()
