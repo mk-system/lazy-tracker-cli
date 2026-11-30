@@ -42,6 +42,11 @@ pub enum Command {
         #[command(subcommand)]
         command: TicketsCommand,
     },
+    /// Tag management commands
+    Tags {
+        #[command(subcommand)]
+        command: TagsCommand,
+    },
     /// Comment management commands
     Comments {
         #[command(subcommand)]
@@ -207,6 +212,56 @@ pub struct TicketsUpdateArgs {
     /// New release date (YYYY-MM-DD, use "null" to clear)
     #[arg(long, value_name = "DATE")]
     pub release_date: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct TagScope {
+    /// Team key
+    #[arg(short, long, value_name = "KEY")]
+    pub team: Option<String>,
+    /// Project key
+    #[arg(short, long, value_name = "KEY")]
+    pub project: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TagsCommand {
+    /// List tags in a project (JSON output by default)
+    List {
+        #[command(flatten)]
+        scope: TagScope,
+        /// Display as table instead of JSON
+        #[arg(long)]
+        table: bool,
+    },
+    /// Create a tag, or return the existing tag with the same name (JSON output)
+    Create {
+        #[command(flatten)]
+        scope: TagScope,
+        /// Tag name
+        #[arg(long)]
+        name: String,
+    },
+    /// Rename a tag (JSON output)
+    Update {
+        /// Tag name or ID
+        tag: String,
+        #[command(flatten)]
+        scope: TagScope,
+        /// New tag name
+        #[arg(long)]
+        name: String,
+    },
+    /// Delete a tag and remove it from every ticket in the project
+    Delete {
+        /// Tag name or ID
+        tag: String,
+        #[command(flatten)]
+        scope: TagScope,
+        /// Skip confirmation
+        #[arg(short, long)]
+        force: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]

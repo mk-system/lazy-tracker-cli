@@ -3,6 +3,7 @@ mod comments;
 mod config;
 mod projects;
 mod skills;
+mod tags;
 mod teams;
 mod tickets;
 
@@ -16,6 +17,7 @@ pub fn run(ctx: &Context, command: Command) -> Result<(), CliError> {
         Command::Teams(args) => teams::run(ctx, &args),
         Command::Projects(args) => projects::run(ctx, &args),
         Command::Tickets { command } => tickets::run(ctx, command),
+        Command::Tags { command } => tags::run(ctx, command),
         Command::Comments { command } => comments::run(ctx, command),
         Command::Skills { command } => skills::run(ctx, command),
         Command::Config => config::show(ctx),
