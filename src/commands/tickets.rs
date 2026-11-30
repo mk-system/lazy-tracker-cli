@@ -116,9 +116,10 @@ fn list(ctx: &Context, args: &TicketsListArgs) -> Result<(), CliError> {
                 })
         });
     }
-    for ticket in &mut tickets {
-        directory.annotate(ctx, ticket);
-    }
+    let tickets: Vec<Value> = tickets
+        .into_iter()
+        .map(|ticket| directory.annotated(ctx, ticket))
+        .collect();
     ctx.ui
         .succeed_spinner(&format!("Found {} ticket(s)", tickets.len()));
 
@@ -201,7 +202,7 @@ fn ticket_table(tickets: &[Value], columns: &[String]) -> String {
 }
 
 fn show(ctx: &Context, target: &TicketTarget) -> Result<(), CliError> {
-    let (mut ticket, scope) =
+    let (ticket, scope) =
         with_spinner(ctx, "Fetching ticket...", "Failed to fetch ticket", || {
             ticket_ref::fetch_ticket(
                 ctx,
@@ -210,7 +211,7 @@ fn show(ctx: &Context, target: &TicketTarget) -> Result<(), CliError> {
                 target.project.as_deref(),
             )
         })?;
-    Directory::default().annotate(ctx, &mut ticket);
+    let ticket = Directory::default().annotated(ctx, ticket);
     ctx.ui.succeed_spinner("Ticket loaded");
 
     let mut output = scope_fields(scope.as_ref());
@@ -307,9 +308,8 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             point,
             release_date,
         };
-        let mut ticket = endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)?;
-        Directory::default().annotate(ctx, &mut ticket);
-        Ok(ticket)
+        let ticket = endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)?;
+        Ok(Directory::default().annotated(ctx, ticket))
     })?;
     ctx.ui.succeed_spinner("Ticket created");
 
@@ -426,7 +426,7 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
         None => Vec::new(),
     };
 
-    let mut ticket = with_spinner(ctx, "Updating ticket...", "Failed to update ticket", || {
+    let ticket = with_spinner(ctx, "Updating ticket...", "Failed to update ticket", || {
         let updated = request
             .map(|request| endpoints::update_ticket(ctx, &ticket_id, &request))
             .transpose()?;
@@ -446,7 +446,7 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
             _ => endpoints::ticket(ctx, &ticket_id),
         }
     })?;
-    Directory::default().annotate(ctx, &mut ticket);
+    let ticket = Directory::default().annotated(ctx, ticket);
     ctx.ui.succeed_spinner("Ticket updated");
 
     print_json(&json!({ "ticket": ticket }));

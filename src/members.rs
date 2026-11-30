@@ -44,9 +44,9 @@ fn display_name<'a>(members: &'a [Member], user_id: &str) -> Option<&'a str> {
 /// Inserts `assignees` right after `assigneeIds` and `owner` right after
 /// `ownerId`, so the IDs stay for scripts that already read them. IDs without
 /// a known member are passed through as they are.
-pub fn annotate_with(ticket: &mut Value, members: &[Member]) {
+pub fn annotated_with(ticket: Value, members: &[Member]) -> Value {
     let Value::Object(fields) = ticket else {
-        return;
+        return ticket;
     };
     let name = |id: &Value| match id.as_str() {
         Some(id) => Value::String(display_name(members, id).unwrap_or(id).to_owned()),
@@ -59,7 +59,7 @@ pub fn annotate_with(ticket: &mut Value, members: &[Member]) {
     let mut owner = fields.get("ownerId").map(name);
 
     let mut annotated = Map::with_capacity(fields.len() + 2);
-    for (key, value) in std::mem::take(fields) {
+    for (key, value) in fields {
         let added = match key.as_str() {
             "assigneeIds" => assignees.take().map(|v| ("assignees", v)),
             "ownerId" => owner.take().map(|v| ("owner", v)),
@@ -70,7 +70,7 @@ pub fn annotate_with(ticket: &mut Value, members: &[Member]) {
             annotated.insert(key.to_owned(), value);
         }
     }
-    *fields = annotated;
+    Value::Object(annotated)
 }
 
 fn has_user_ids(ticket: &Value) -> bool {
@@ -116,16 +116,16 @@ impl Directory {
 
     /// Annotation never fails the command: without a member list the IDs
     /// themselves are shown.
-    pub fn annotate(&mut self, ctx: &Context, ticket: &mut Value) {
+    pub fn annotated(&mut self, ctx: &Context, ticket: Value) -> Value {
         let team = ticket
             .get("teamKey")
             .and_then(Value::as_str)
-            .filter(|_| has_user_ids(ticket))
+            .filter(|_| has_user_ids(&ticket))
             .map(str::to_owned);
         let members = team
             .and_then(|team| self.team_or_warn(ctx, &team))
             .unwrap_or_default();
-        annotate_with(ticket, members);
+        annotated_with(ticket, members)
     }
 
     /// The user IDs a `tickets list --assignee` filter keeps.
@@ -294,10 +294,10 @@ mod tests {
 
     #[test]
     fn annotation_places_names_next_to_the_ids_and_keeps_the_ids() {
-        let mut ticket = json!({
+        let ticket = json!({
             "id": "t", "ownerId": "u1", "title": "T", "assigneeIds": ["u1", "u2"], "tagIds": []
         });
-        annotate_with(&mut ticket, &[member("u1", "Alice"), member("u2", "Bob")]);
+        let ticket = annotated_with(ticket, &[member("u1", "Alice"), member("u2", "Bob")]);
 
         assert_eq!(
             keys(&ticket),
@@ -318,23 +318,23 @@ mod tests {
 
     #[test]
     fn annotation_shows_unknown_ids_as_they_are_and_a_missing_owner_as_null() {
-        let mut ticket = json!({"ownerId": null, "assigneeIds": ["gone"]});
-        annotate_with(&mut ticket, &[]);
+        let ticket = json!({"ownerId": null, "assigneeIds": ["gone"]});
+        let ticket = annotated_with(ticket, &[]);
         assert_eq!(ticket["owner"], Value::Null);
         assert_eq!(ticket["assignees"], json!(["gone"]));
     }
 
     #[test]
     fn annotation_shows_the_id_of_a_member_without_a_display_name() {
-        let mut ticket = json!({"assigneeIds": ["u1"]});
-        annotate_with(&mut ticket, &parse_members(&[json!({"userId": "u1"})]));
+        let ticket = json!({"assigneeIds": ["u1"]});
+        let ticket = annotated_with(ticket, &parse_members(&[json!({"userId": "u1"})]));
         assert_eq!(ticket["assignees"], json!(["u1"]));
     }
 
     #[test]
     fn annotation_adds_nothing_the_server_did_not_send_ids_for() {
-        let mut ticket = json!({"id": "t"});
-        annotate_with(&mut ticket, &[member("u1", "Alice")]);
+        let ticket = json!({"id": "t"});
+        let ticket = annotated_with(ticket, &[member("u1", "Alice")]);
         assert_eq!(ticket, json!({"id": "t"}));
     }
 
