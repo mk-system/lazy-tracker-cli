@@ -21,6 +21,10 @@ pub trait TokenStore: Send + Sync {
     fn save(&self, tokens: &TokenData) -> Result<(), StoreError>;
     fn clear(&self) -> Result<(), StoreError>;
     fn describe(&self) -> &str;
+    /// Sent to the token endpoint as `secure_storage`; the server issues
+    /// longer-lived tokens when this is true. No default, so a new store
+    /// cannot claim to be secure by accident.
+    fn is_secure(&self) -> bool;
 }
 
 pub fn select(insecure_file: bool, config_dir: &Path) -> Box<dyn TokenStore> {
