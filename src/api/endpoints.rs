@@ -185,10 +185,23 @@ pub struct TicketCreateRequest {
     pub point: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub anchor_ticket_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub anchor_placement: Option<&'static str>,
+    #[serde(flatten)]
+    pub anchor: Option<Anchor>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnchorPlacement {
+    Above,
+    Below,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Anchor {
+    #[serde(rename = "anchor_ticket_id")]
+    pub ticket_id: String,
+    #[serde(rename = "anchor_placement")]
+    pub placement: AnchorPlacement,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -315,8 +328,10 @@ mod tests {
             tag_ids: vec![],
             point: Some(3),
             release_date: None,
-            anchor_ticket_id: Some("t-1".into()),
-            anchor_placement: Some("below"),
+            anchor: Some(Anchor {
+                ticket_id: "t-1".into(),
+                placement: AnchorPlacement::Below,
+            }),
         };
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
