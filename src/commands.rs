@@ -14,7 +14,7 @@ use crate::error::CliError;
 pub fn run(ctx: &Context, command: Command) -> Result<(), CliError> {
     match command {
         Command::Auth { command } => auth::run(ctx, command),
-        Command::Teams(args) => teams::run(ctx, &args),
+        Command::Teams { args, command } => teams::run(ctx, &args, command),
         Command::Projects(args) => projects::run(ctx, &args),
         Command::Tickets { command } => tickets::run(ctx, command),
         Command::Tags { command } => tags::run(ctx, command),

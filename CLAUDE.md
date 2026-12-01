@@ -29,7 +29,7 @@ CI（`.github/workflows/ci.yaml`）は ubuntu / macOS で fmt → clippy → tes
 
 - **エントリ**: `src/main.rs` が `Cli::parse()`（`src/cli.rs` に clap derive の全定義．グローバルオプション `--api-url` / `--no-color` / `--verbose` は `global = true`）→ `Context::new` → `commands::run`．各グループは `src/commands/<group>.rs`．`config:set` は `#[command(name = "config:set")]`．
 - **Context**（`src/context.rs`）: 環境変数は `main` で `Env::from_process()` が一度だけ読み，`Context` に詰める．他のモジュールは `std::env` を読まない（edition 2024 では `set_var` が unsafe で，テストから環境を差し替えられないため）．グローバル可変状態は持たない．
-- **API クライアント**（`src/api/`）: 20 operation を `endpoints.rs` に手書きしている（OpenAPI からの生成はしない）．レスポンスは `serde_json::Value` のまま `case.rs` でキーを再帰的に camelize して出力する（`humps` 2.0.1 互換．型付き struct にするとサーバーが足したフィールドが消え，stdout の契約が変わる）．`serde_json` の `preserve_order` でキー順はサーバーどおり．リクエストボディは snake_case の struct から直接組む．`client.rs` の `call` が:
+- **API クライアント**（`src/api/`）: 24 operation を `endpoints.rs` に手書きしている（OpenAPI からの生成はしない）．レスポンスは `serde_json::Value` のまま `case.rs` でキーを再帰的に camelize して出力する（`humps` 2.0.1 互換．型付き struct にするとサーバーが足したフィールドが消え，stdout の契約が変わる）．`serde_json` の `preserve_order` でキー順はサーバーどおり．リクエストボディは snake_case の struct から直接組む．`client.rs` の `call` が:
   - 非 2xx を `CliError::Api{status, body}`（メッセージはボディの `message` → `error` → `Request failed with status N`），通信失敗を `Network` に変換．
   - 401 を受けたら 1 回だけリフレッシュして再送する．再送も 401 ならエラーにするが**トークンは破棄しない**．
   - パスセグメントは `url` で percent-encode．接続 10 秒 / 全体 30 秒のタイムアウト，`User-Agent: lt/<version>`．
@@ -40,6 +40,7 @@ CI（`.github/workflows/ci.yaml`）は ubuntu / macOS で fmt → clippy → tes
   - 保存先は `TokenStore` trait（`store.rs`）．`LT_INSECURE_TOKEN_FILE=1` → `FileStore`（`tokens.json`，0600．読むときも 0600 でディレクトリと同じ所有者であることを確かめる），macOS → `KeychainStore`，Linux → `SecretServiceStore`．`Ok(None)` は「確実に項目が無い」ときだけで，読めなかったら必ず `StoreError::Unavailable`（未ログイン扱いにしない）．
   - Keychain は `/usr/bin/security` を絶対パスで起動する（Security.framework を直接呼ぶと，ad-hoc 署名のリリースごとに ACL の許可ダイアログが出るため）．exit 44 = 項目なし．書き込みは `-U` の上書きのみで，値は `security -i` の stdin で渡す．`security -i` は 4096 バイトで行を分割して**途中までの値を保存してしまう**ので，行が長すぎる・制御文字を含む場合だけ argv にフォールバックする（`plan_write`）．タイムアウト 30 秒．
   - Secret Service は `keyring`（`v1` feature．Linux では zbus ストアのみ有効，pure Rust で OpenSSL / tokio なし）．ワーカースレッドで呼んで 30 秒で打ち切る．keyutils へのフォールバックはしない．
+- **メンバー名の解決**（`src/members.rs`）: チケットの JSON に `assignees` / `owner`（表示名）を `assigneeIds` / `ownerId` の直後に挿入する．名前はチケットの `teamKey` のチームメンバー一覧から引き，1 回の実行の中でチーム単位にキャッシュする．取得に失敗したら stderr に警告を出して ID のまま（注釈ではコマンドを失敗させない）．`--assignee` の解決は失敗をエラーにする．create / update は割り当て可能な集合が正確なプロジェクトメンバーで解決し，同じ表示名が複数いたらエラー（list のフィルタは全員を対象）．update はチケット自身の team/project で解決し，`POST /tickets/{id}/assignees` で追加する（置き換えはしない）．
 - **設定の解決**（`src/config/`）:
   - 設定ディレクトリ: `LT_CONFIG_DIR` > `$XDG_CONFIG_HOME/lazy-tracker-cli` > `~/.config/lazy-tracker-cli`（macOS も同じ）．`config.json` は一時ファイル（`create_new`）+ rename で 0600．誰でも書き込める（o+w）設定ディレクトリは拒否する．
   - API URL: `--api-url`（その実行限り，永続化しない）> `config.json` の `apiUrl` > `LT_API_URL` > 既定値．どの経路でも `api_url::validate`（https のみ．ループバックだけ http 可）を通す．ブラウザで開く認可 URL は同じ規則に加えて，API URL と同じ origin であることを求め，表示・起動にはサーバーの生文字列ではなく `safe_url_to_open` が返す直列化済みの URL を使う（バックエンドは認可ページを API ホストから配信している）．

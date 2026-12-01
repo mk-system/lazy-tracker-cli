@@ -34,7 +34,12 @@ pub enum Command {
         command: AuthCommand,
     },
     /// List teams
-    Teams(TeamsArgs),
+    Teams {
+        #[command(flatten)]
+        args: TeamsArgs,
+        #[command(subcommand)]
+        command: Option<TeamsCommand>,
+    },
     /// List projects
     Projects(ProjectsArgs),
     /// Ticket management commands
@@ -92,6 +97,19 @@ pub struct TeamsArgs {
     /// Output as JSON
     #[arg(long)]
     pub json: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TeamsCommand {
+    /// List members of a team (display name and user ID)
+    Members {
+        /// Team key
+        #[arg(value_name = "TEAM_KEY")]
+        team: String,
+        /// Output as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -154,10 +172,13 @@ pub struct TicketsListArgs {
     /// Filter by list type (done, current_backlog, icebox)
     #[arg(long, value_name = "TYPE")]
     pub list_type: Option<String>,
+    /// Filter by assignees: comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
     /// Display as table instead of JSON
     #[arg(long)]
     pub table: bool,
-    /// Comma-separated columns for table (default: ticketNumber,title,state,projectKey,teamKey)
+    /// Comma-separated columns for table (default: ticketNumber,title,state,projectKey,teamKey,assignees; also: id,listType,point,ticketType,owner)
     #[arg(long, value_name = "COLS")]
     pub columns: Option<String>,
 }
@@ -191,6 +212,9 @@ pub struct TicketsCreateArgs {
     /// Tag name or ID to attach (repeatable)
     #[arg(long = "tag", value_name = "NAME")]
     pub tags: Vec<String>,
+    /// Assignees: comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -212,6 +236,9 @@ pub struct TicketsUpdateArgs {
     /// New release date (YYYY-MM-DD, use "null" to clear)
     #[arg(long, value_name = "DATE")]
     pub release_date: Option<String>,
+    /// Add assignees (existing ones are kept): comma-separated display names, user IDs or "me"
+    #[arg(long, value_name = "NAMES")]
+    pub assignee: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -349,6 +376,27 @@ mod tests {
                 .unwrap();
         assert!(cli.global.verbose);
         assert_eq!(cli.global.api_url.as_deref(), Some("https://x.example"));
+    }
+
+    #[test]
+    fn teams_lists_teams_and_teams_members_lists_the_members_of_one() {
+        let plain = Cli::try_parse_from(["lt", "teams", "--json"]).unwrap();
+        assert!(matches!(
+            plain.command,
+            Command::Teams {
+                args: TeamsArgs { json: true },
+                command: None
+            }
+        ));
+
+        let members = Cli::try_parse_from(["lt", "teams", "members", "core", "--json"]).unwrap();
+        assert!(matches!(
+            members.command,
+            Command::Teams { command: Some(TeamsCommand::Members { ref team, json: true }), .. }
+                if team == "core"
+        ));
+        assert!(Cli::try_parse_from(["lt", "teams", "members"]).is_err());
+        assert!(Cli::try_parse_from(["lt", "teams", "--verbose", "members", "core"]).is_ok());
     }
 
     #[test]

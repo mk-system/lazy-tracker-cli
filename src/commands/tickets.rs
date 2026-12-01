@@ -9,6 +9,7 @@ use crate::commands::with_spinner;
 use crate::config::project_file::{TeamProject, resolve_team_project};
 use crate::context::Context;
 use crate::error::CliError;
+use crate::members::{Directory, resolve_assignees};
 use crate::output::json::{print_json, print_stdout};
 use crate::output::prompt::{confirm, ensure_can_confirm};
 use crate::output::style;
@@ -16,7 +17,14 @@ use crate::output::table::{Header, render};
 use crate::tag_ref;
 use crate::ticket_ref::{self, is_ticket_number, scope_fields};
 
-const DEFAULT_COLUMNS: [&str; 5] = ["ticketNumber", "title", "state", "projectKey", "teamKey"];
+const DEFAULT_COLUMNS: [&str; 6] = [
+    "ticketNumber",
+    "title",
+    "state",
+    "projectKey",
+    "teamKey",
+    "assignees",
+];
 const CREATE_TYPES: [&str; 2] = ["normal", "release"];
 const CREATE_STATES: [&str; 3] = ["unscheduled", "created", "started"];
 const UPDATE_STATES: [&str; 6] = [
@@ -74,18 +82,57 @@ fn list(ctx: &Context, args: &TicketsListArgs) -> Result<(), CliError> {
             .as_deref()
             .is_none_or(|w| ticket.get(key).and_then(Value::as_str) == Some(w))
     };
-    let tickets: Vec<Value> = tickets
+    let mut tickets: Vec<Value> = tickets
         .into_iter()
         .filter(|t| matches(t, "state", &args.state) && matches(t, "listType", &args.list_type))
         .collect();
+
+    let mut directory = Directory::default();
+    if let Some(raw) = &args.assignee {
+        let teams = match (&resolved, args.team.as_deref()) {
+            (Some(tp), _) => vec![tp.team.clone()],
+            (None, Some(team)) => vec![team.to_owned()],
+            (None, None) => {
+                let mut keys: Vec<String> = tickets.iter().map(|t| text(t, "teamKey")).collect();
+                keys.sort();
+                keys.dedup();
+                keys.retain(|k| !k.is_empty());
+                keys
+            }
+        };
+        let wanted = with_spinner(
+            ctx,
+            "Resolving assignees...",
+            "Failed to resolve assignees",
+            || directory.filter_ids(ctx, raw, &teams),
+        )?;
+        tickets.retain(|t| {
+            t.get("assigneeIds")
+                .and_then(Value::as_array)
+                .is_some_and(|ids| {
+                    ids.iter()
+                        .filter_map(Value::as_str)
+                        .any(|id| wanted.contains(id))
+                })
+        });
+    }
+    let columns: Option<Vec<String>> = args.table.then(|| match &args.columns {
+        Some(cols) => cols.split(',').map(|c| c.trim().to_owned()).collect(),
+        None => DEFAULT_COLUMNS.map(str::to_owned).to_vec(),
+    });
+    let shows_names = columns
+        .as_ref()
+        .is_none_or(|cols| cols.iter().any(|c| c == "assignees" || c == "owner"));
+    if shows_names {
+        tickets = tickets
+            .into_iter()
+            .map(|ticket| directory.annotated(ctx, ticket))
+            .collect();
+    }
     ctx.ui
         .succeed_spinner(&format!("Found {} ticket(s)", tickets.len()));
 
-    if args.table {
-        let columns: Vec<String> = match &args.columns {
-            Some(cols) => cols.split(',').map(|c| c.trim().to_owned()).collect(),
-            None => DEFAULT_COLUMNS.map(str::to_owned).to_vec(),
-        };
+    if let Some(columns) = columns {
         print_stdout(&ticket_table(&tickets, &columns), ctx.ui.color());
         return Ok(());
     }
@@ -108,6 +155,8 @@ fn column_label(column: &str) -> &str {
         "projectKey" => "Project",
         "teamKey" => "Team",
         "ticketType" => "Type",
+        "assignees" => "Assignees",
+        "owner" => "Owner",
         other => other,
     }
 }
@@ -125,6 +174,18 @@ fn column_value(ticket: &Value, column: &str) -> String {
         "point" => match ticket.get("point") {
             None | Some(Value::Null) => "-".to_owned(),
             Some(_) => text(ticket, "point"),
+        },
+        "assignees" => match ticket.get("assignees").and_then(Value::as_array) {
+            Some(names) if !names.is_empty() => names
+                .iter()
+                .map(|n| n.as_str().map_or_else(|| n.to_string(), str::to_owned))
+                .collect::<Vec<_>>()
+                .join(", "),
+            _ => "-".to_owned(),
+        },
+        "owner" => match ticket.get("owner").and_then(Value::as_str) {
+            Some(owner) => owner.to_owned(),
+            None => "-".to_owned(),
         },
         "id" | "ticketNumber" | "state" | "listType" | "projectKey" | "teamKey" | "ticketType" => {
             text(ticket, column)
@@ -155,6 +216,7 @@ fn show(ctx: &Context, target: &TicketTarget) -> Result<(), CliError> {
                 target.project.as_deref(),
             )
         })?;
+    let ticket = Directory::default().annotated(ctx, ticket);
     ctx.ui.succeed_spinner("Ticket loaded");
 
     let mut output = scope_fields(scope.as_ref());
@@ -235,18 +297,24 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             tag_ref::resolve_tag_ids(ctx, &scope.team, &scope.project, &args.tags)?
         };
 
+        let assignee_ids = match &args.assignee {
+            Some(raw) => resolve_assignees(ctx, raw, &scope.team, &scope.project)?,
+            None => Vec::new(),
+        };
+
         let request = TicketCreateRequest {
             title: args.title.clone(),
             description: args.description.clone().unwrap_or_default(),
             ticket_type: args.ticket_type.clone(),
             state: args.state.clone(),
             list_type: list_type_for_state(&args.state).to_owned(),
-            assignee_ids: Vec::new(),
+            assignee_ids,
             tag_ids,
             point,
             release_date,
         };
-        endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)
+        let ticket = endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)?;
+        Ok(Directory::default().annotated(ctx, ticket))
     })?;
     ctx.ui.succeed_spinner("Ticket created");
 
@@ -307,20 +375,81 @@ fn lookup_number(ctx: &Context, target: &TicketTarget) -> Result<(Value, TeamPro
     Ok((ticket, scope))
 }
 
-fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
-    let request = build_update(&args)?.ok_or_else(|| {
-        CliError::usage("No changes specified. Use --help to see available options.")
-    })?;
+/// Names are looked up in the ticket's own project: a UUID may point outside
+/// the project the options or project file would pick.
+fn ticket_assignees(ctx: &Context, ticket: &Value, raw: &str) -> Result<Vec<String>, CliError> {
+    let (team, project) = (text(ticket, "teamKey"), text(ticket, "projectKey"));
+    if team.is_empty() || project.is_empty() {
+        return Err(CliError::usage(
+            "The server returned a ticket without its team or project",
+        ));
+    }
+    resolve_assignees(ctx, raw, &team, &project)
+}
 
-    let ticket_id = if is_ticket_number(&args.target.ticket) {
-        ticket_ref::ticket_id(&lookup_number(ctx, &args.target)?.0)?
+fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
+    let request = build_update(&args)?;
+    if request.is_none() && args.assignee.is_none() {
+        return Err(CliError::usage(
+            "No changes specified. Use --help to see available options.",
+        ));
+    }
+
+    let (ticket_id, found) = if is_ticket_number(&args.target.ticket) {
+        let ticket = lookup_number(ctx, &args.target)?.0;
+        (ticket_ref::ticket_id(&ticket)?, Some(ticket))
     } else {
-        args.target.ticket.clone()
+        (args.target.ticket.clone(), None)
+    };
+
+    let assignee_ids = match &args.assignee {
+        Some(raw) => with_spinner(
+            ctx,
+            "Resolving assignees...",
+            "Failed to resolve assignees",
+            || {
+                let ticket = match found {
+                    Some(ticket) => ticket,
+                    None => endpoints::ticket(ctx, &ticket_id)?,
+                };
+                ticket_assignees(ctx, &ticket, raw)
+            },
+        )?,
+        None => Vec::new(),
     };
 
     let ticket = with_spinner(ctx, "Updating ticket...", "Failed to update ticket", || {
-        endpoints::update_ticket(ctx, &ticket_id, &request)
+        let updated = request
+            .map(|request| endpoints::update_ticket(ctx, &ticket_id, &request))
+            .transpose()?;
+        // The server has no way to apply the fields and several assignees at
+        // once, so a failure midway leaves the earlier changes in place.
+        let fields_updated = updated.is_some();
+        let fields = if fields_updated {
+            "fields updated, "
+        } else {
+            ""
+        };
+        let total = assignee_ids.len();
+        for (added, assignee_id) in assignee_ids.iter().enumerate() {
+            endpoints::add_assignee(ctx, &ticket_id, assignee_id).inspect_err(|_| {
+                if fields_updated || added > 0 {
+                    ctx.ui.warn(&format!(
+                        "The ticket was partly changed before the failure ({fields}{added} of {total} assignee(s) added). Check it with `lt tickets show`."
+                    ));
+                }
+            })?;
+        }
+        match updated {
+            Some(ticket) if assignee_ids.is_empty() => Ok(ticket),
+            _ => endpoints::ticket(ctx, &ticket_id).inspect_err(|_| {
+                ctx.ui.warn(&format!(
+                    "The ticket was changed ({fields}{total} assignee(s) added), but reading it back failed. Check it with `lt tickets show`."
+                ));
+            }),
+        }
     })?;
+    let ticket = Directory::default().annotated(ctx, ticket);
     ctx.ui.succeed_spinner("Ticket updated");
 
     print_json(&json!({ "ticket": ticket }));
@@ -393,6 +522,7 @@ mod tests {
             state: None,
             point: point.map(str::to_owned),
             release_date: release_date.map(str::to_owned),
+            assignee: None,
         }
     }
 

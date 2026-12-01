@@ -1011,3 +1011,393 @@ fn tags_take_team_and_project_from_the_project_file_and_say_so() {
     assert!(out.stderr.contains("Using team core / project web from "));
     assert!(out.stderr.contains("/work/.lazy-tracker.json"));
 }
+
+const ASSIGNED_TICKETS_BODY: &str = r#"[
+  {"id":"t1","ticket_number":1,"title":"Mine","state":"started","list_type":"current_backlog","project_key":"web","team_key":"core","owner_id":"u-bob","assignee_ids":["u-alice"]},
+  {"id":"t2","ticket_number":2,"title":"Theirs","state":"started","list_type":"current_backlog","project_key":"web","team_key":"core","owner_id":null,"assignee_ids":["u-bob","u-gone"]},
+  {"id":"t3","ticket_number":3,"title":"Nobody","state":"created","list_type":"icebox","project_key":"web","team_key":"core","owner_id":null,"assignee_ids":[]}
+]"#;
+const CORE_MEMBERS_BODY: &str = r#"[
+  {"user_id":"u-alice","display_name":"Alice","email":"a@example.com","role":"owner"},
+  {"user_id":"u-bob","display_name":"Bob","email":"b@example.com","role":"member"}
+]"#;
+
+#[test]
+fn tickets_list_shows_assignee_and_owner_names_next_to_their_ids() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "list"]);
+    out.assert_success();
+    let json = out.json();
+
+    let first = json["tickets"][0].as_object().unwrap();
+    let keys: Vec<_> = first.keys().cloned().collect();
+    let owner_at = keys.iter().position(|k| k == "ownerId").unwrap();
+    let assignees_at = keys.iter().position(|k| k == "assigneeIds").unwrap();
+    assert_eq!(keys[owner_at + 1], "owner");
+    assert_eq!(keys[assignees_at + 1], "assignees");
+    assert_eq!(json["tickets"][0]["owner"], "Bob");
+    assert_eq!(json["tickets"][0]["assignees"], json!(["Alice"]));
+    assert_eq!(json["tickets"][1]["owner"], Value::Null);
+    assert_eq!(json["tickets"][1]["assignees"], json!(["Bob", "u-gone"]));
+    assert_eq!(
+        json["tickets"][1]["assigneeIds"],
+        json!(["u-bob", "u-gone"])
+    );
+    assert_eq!(server.count("GET", "/api/v1/teams/core/members"), 1);
+}
+
+#[test]
+fn tickets_list_table_shows_assignees_by_default() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "list", "--table"]);
+    out.assert_success();
+    let lines: Vec<_> = out.stdout.lines().collect();
+    assert!(lines[0].trim_end().ends_with("Assignees"));
+    assert!(lines[2].trim_end().ends_with("Alice"));
+    assert!(lines[3].trim_end().ends_with("Bob, u-gone"));
+    assert!(lines[4].trim_end().ends_with('-'));
+
+    let owner = env.run(&[
+        "tickets",
+        "list",
+        "--table",
+        "--columns",
+        "ticketNumber,owner",
+    ]);
+    owner.assert_success();
+    assert_eq!(owner.stdout.lines().nth(2).unwrap().trim_end(), "1  Bob");
+}
+
+#[test]
+fn tickets_list_without_member_access_warns_and_keeps_the_user_ids() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+        Route::new("GET", "/api/v1/teams/core/members")
+            .status(403)
+            .json(r#"{"message":"forbidden"}"#),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "list"]);
+    out.assert_success();
+    let json = out.json();
+    assert_eq!(json["tickets"][0]["owner"], "u-bob");
+    assert_eq!(json["tickets"][0]["assignees"], json!(["u-alice"]));
+    assert_eq!(
+        out.stderr
+            .matches("Could not fetch the members of team core")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn tickets_list_assignee_filter_accepts_names_and_me() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets").json(ASSIGNED_TICKETS_BODY),
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+        Route::new("GET", "/api/v1/userinfo").json(r#"{"id":"u-alice","display_name":"Alice"}"#),
+    ]);
+    let env = logged_in(&server);
+    let list = |assignee: &str| {
+        let out = env.run(&[
+            "tickets",
+            "list",
+            "-t",
+            "core",
+            "-p",
+            "web",
+            "--assignee",
+            assignee,
+        ]);
+        out.assert_success();
+        let numbers: Vec<_> = out.json()["tickets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["ticketNumber"].as_u64().unwrap())
+            .collect();
+        numbers
+    };
+
+    assert_eq!(list("me"), [1]);
+    assert_eq!(list("Bob"), [2]);
+    assert_eq!(list("me, Bob"), [1, 2]);
+
+    let unknown = env.run(&[
+        "tickets",
+        "list",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--assignee",
+        "Zed",
+    ]);
+    assert_eq!(unknown.code, Some(1));
+    assert!(unknown.stdout.is_empty());
+    assert!(
+        unknown
+            .stderr
+            .contains("No member named \"Zed\" in team core")
+    );
+}
+
+#[test]
+fn tickets_create_assigns_project_members_by_display_name() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+        Route::new("POST", "/api/v1/teams/core/projects/web/tickets")
+            .json(r#"{"id":"t9","team_key":"core","owner_id":"u-alice","assignee_ids":["u-bob"]}"#),
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "create",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--title",
+        "T",
+        "--assignee",
+        "Bob",
+    ]);
+    out.assert_success();
+
+    let post = server
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST")
+        .unwrap();
+    let body: Value = serde_json::from_str(&post.body).unwrap();
+    assert_eq!(body["assignee_ids"], json!(["u-bob"]));
+    assert_eq!(out.json()["ticket"]["assignees"], json!(["Bob"]));
+    assert_eq!(out.json()["ticket"]["owner"], "Alice");
+}
+
+#[test]
+fn tickets_create_refuses_a_display_name_shared_by_several_members() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(
+            r#"[{"user_id":"u1","display_name":"Sam"},{"user_id":"u2","display_name":"Sam"}]"#,
+        ),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "create",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--title",
+        "T",
+        "--assignee",
+        "Sam",
+    ]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("\"Sam\" matches 2 members in core/web"));
+    assert_eq!(
+        server.count("POST", "/api/v1/teams/core/projects/web/tickets"),
+        0
+    );
+}
+
+#[test]
+fn tickets_update_adds_assignees_from_the_tickets_own_project() {
+    let path = format!("/api/v1/tickets/{TICKET_ID}");
+    let server = MockServer::start(vec![
+        Route::new("GET", &path).json(&format!(
+            r#"{{"id":"{TICKET_ID}","team_key":"ops","project_key":"api","owner_id":null,"assignee_ids":["u-old"]}}"#
+        )),
+        Route::new("GET", "/api/v1/teams/ops/projects/api/members").json(
+            r#"[{"user_id":"u-old","display_name":"Old"},{"user_id":"u-new","display_name":"New"}]"#,
+        ),
+        Route::new("POST", &format!("{path}/assignees")).json("{}"),
+        Route::new("GET", "/api/v1/teams/ops/members").json(
+            r#"[{"user_id":"u-old","display_name":"Old"},{"user_id":"u-new","display_name":"New"}]"#,
+        ),
+    ]);
+    let env = logged_in(&server);
+    fs::write(
+        env.work.join(".lazy-tracker.json"),
+        r#"{"team":"core","project":"web"}"#,
+    )
+    .unwrap();
+
+    let out = env.run(&["tickets", "update", TICKET_ID, "--assignee", "New"]);
+    out.assert_success();
+
+    let assign = server
+        .requests()
+        .into_iter()
+        .find(|r| r.method == "POST")
+        .unwrap();
+    let body: Value = serde_json::from_str(&assign.body).unwrap();
+    assert_eq!(body, json!({"assignee_id": "u-new"}));
+    assert_eq!(server.count("PUT", &path), 0);
+    assert_eq!(
+        server.count("GET", "/api/v1/teams/core/projects/web/members"),
+        0
+    );
+    assert_eq!(out.json()["ticket"]["assignees"], json!(["Old"]));
+}
+
+#[test]
+fn tickets_update_with_an_unknown_assignee_changes_nothing() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .json(r#"{"id":"t-7","team_key":"core","project_key":"web"}"#),
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "update",
+        "7",
+        "-t",
+        "core",
+        "-p",
+        "web",
+        "--state",
+        "started",
+        "--assignee",
+        "Zed",
+    ]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("No member named \"Zed\" in core/web"));
+    assert!(server.requests().iter().all(|r| r.method == "GET"));
+}
+
+#[test]
+fn teams_members_lists_display_names_with_user_ids() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/members").json(CORE_MEMBERS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["teams", "members", "core"]);
+    out.assert_success();
+    let lines: Vec<_> = out.stdout.lines().filter(|l| !l.is_empty()).collect();
+    assert!(lines[0].starts_with("Display Name"));
+    assert!(lines[2].starts_with("Alice") && lines[2].trim_end().ends_with("u-alice"));
+
+    let json = env.run(&["teams", "members", "core", "--json"]);
+    json.assert_success();
+    assert_eq!(json.json()[1]["displayName"], "Bob");
+    assert_eq!(json.json()[1]["role"], "member");
+}
+
+#[test]
+fn tickets_list_assignee_me_works_without_member_access() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+        Route::new("GET", "/api/v1/teams/core/members")
+            .status(403)
+            .json(r#"{"message":"forbidden"}"#),
+        Route::new("GET", "/api/v1/userinfo").json(r#"{"id":"u-bob"}"#),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "list", "--assignee", "me"]);
+    out.assert_success();
+    assert_eq!(out.json()["count"], 1);
+    assert_eq!(out.json()["tickets"][0]["ticketNumber"], 2);
+    assert_eq!(
+        out.stderr
+            .matches("Could not fetch the members of team core")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn tickets_update_that_fails_midway_says_what_was_already_changed() {
+    let path = format!("/api/v1/tickets/{TICKET_ID}");
+    let assignees = format!("{path}/assignees");
+    let server = MockServer::start(vec![
+        Route::new("GET", &path).json(r#"{"team_key":"core","project_key":"web"}"#),
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+        Route::new("PUT", &path).json(r#"{"id":"x"}"#),
+        Route::new("POST", &assignees).json("{}").times(1),
+        Route::new("POST", &assignees)
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "update",
+        TICKET_ID,
+        "--state",
+        "started",
+        "--assignee",
+        "Alice,Bob",
+    ]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr.contains(
+            "partly changed before the failure (fields updated, 1 of 2 assignee(s) added)"
+        )
+    );
+}
+
+#[test]
+fn a_table_without_name_columns_does_not_fetch_members() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/tickets").json(ASSIGNED_TICKETS_BODY),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&[
+        "tickets",
+        "list",
+        "--table",
+        "--columns",
+        "ticketNumber,title",
+    ]);
+    out.assert_success();
+    assert_eq!(server.count("GET", "/api/v1/teams/core/members"), 0);
+    assert!(!out.stderr.contains("Could not fetch the members"));
+}
+
+#[test]
+fn tickets_update_says_the_change_was_made_when_reading_it_back_fails() {
+    let path = format!("/api/v1/tickets/{TICKET_ID}");
+    let server = MockServer::start(vec![
+        Route::new("GET", &path)
+            .json(r#"{"team_key":"core","project_key":"web"}"#)
+            .times(1),
+        Route::new("GET", &path)
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+        Route::new("GET", "/api/v1/teams/core/projects/web/members").json(CORE_MEMBERS_BODY),
+        Route::new("POST", &format!("{path}/assignees")).json("{}"),
+    ]);
+    let env = logged_in(&server);
+
+    let out = env.run(&["tickets", "update", TICKET_ID, "--assignee", "Bob"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr
+            .contains("The ticket was changed (1 assignee(s) added), but reading it back failed")
+    );
+}
