@@ -278,6 +278,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let ticket = with_spinner(ctx, "Creating ticket...", "Failed to create ticket", || {
         one_of(&args.ticket_type, &CREATE_TYPES, "Invalid ticket type")?;
         one_of(&args.state, &CREATE_STATES, "Invalid initial state")?;
+        let anchor_target = anchor_target(&args)?;
 
         let point = match args.point.as_deref().filter(|p| !p.is_empty()) {
             Some(raw) => Some(
@@ -304,18 +305,14 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             None => Vec::new(),
         };
 
-        let anchor = match (args.above.as_deref(), args.below.as_deref()) {
-            (Some(target), _) => Some((target, AnchorPlacement::Above)),
-            (_, Some(target)) => Some((target, AnchorPlacement::Below)),
-            _ => None,
-        }
-        .map(|(target, placement)| {
-            ticket_ref::resolve_ticket_id_in(ctx, target, &scope).map(|ticket_id| Anchor {
-                ticket_id,
-                placement,
+        let anchor = anchor_target
+            .map(|(target, placement)| {
+                ticket_ref::resolve_ticket_id_in(ctx, target, &scope).map(|ticket_id| Anchor {
+                    ticket_id,
+                    placement,
+                })
             })
-        })
-        .transpose()?;
+            .transpose()?;
 
         let request = TicketCreateRequest {
             title: args.title.clone(),
@@ -340,6 +337,20 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
         "ticket": ticket,
     }));
     Ok(())
+}
+
+fn anchor_target(args: &TicketsCreateArgs) -> Result<Option<(&str, AnchorPlacement)>, CliError> {
+    let (flag, raw, placement) = match (args.above.as_deref(), args.below.as_deref()) {
+        (Some(raw), _) => ("--above", raw, AnchorPlacement::Above),
+        (_, Some(raw)) => ("--below", raw, AnchorPlacement::Below),
+        _ => return Ok(None),
+    };
+    match raw.trim() {
+        "" => Err(CliError::usage(format!(
+            "{flag} requires a ticket number or ID"
+        ))),
+        target => Ok(Some((target, placement))),
+    }
 }
 
 fn build_update(args: &TicketsUpdateArgs) -> Result<Option<TicketUpdateRequest>, CliError> {

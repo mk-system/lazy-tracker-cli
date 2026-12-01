@@ -387,6 +387,29 @@ fn tickets_create_with_an_unknown_anchor_number_creates_nothing() {
 }
 
 #[test]
+fn tickets_create_with_an_empty_anchor_fails_before_calling_the_api() {
+    for (flag, value) in [("--above", ""), ("--below", ""), ("--above", "  ")] {
+        let server = MockServer::start(vec![]);
+
+        let out = create_with(&server, &[flag, value, "--tag", "bug"]);
+        assert_eq!(out.code, Some(1));
+        assert!(
+            out.stderr
+                .contains(&format!("{flag} requires a ticket number or ID"))
+        );
+        assert!(server.requests().is_empty());
+    }
+}
+
+#[test]
+fn tickets_create_ignores_whitespace_around_an_anchor() {
+    let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+
+    create_with(&server, &["--above", &format!(" {ANCHOR_UUID} ")]).assert_success();
+    assert_eq!(create_body(&server)["anchor_ticket_id"], ANCHOR_UUID);
+}
+
+#[test]
 fn tickets_create_rejects_above_and_below_together() {
     let server = MockServer::start(vec![]);
 
