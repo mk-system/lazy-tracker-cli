@@ -68,7 +68,7 @@ lt tickets create --title "タイトル" --assignee me
 lt tickets update <ticket-id-or-number> --state started
 lt tickets update <ticket-id-or-number> --title "新タイトル" --point 5
 lt tickets update <ticket-id-or-number> --point null   # ポイントをクリア
-lt tickets update <ticket-id-or-number> --assignee <表示名>   # 担当者を追加（既存の担当者は外れない）
+lt tickets update <ticket-id-or-number> --assignee "<表示名>"   # 担当者を追加（既存の担当者は外れない）
 
 # 削除
 lt tickets delete <ticket-id-or-number>
