@@ -63,6 +63,7 @@ lt tickets create --title "タイトル"
 lt tickets create --title "タイトル" --description "説明" --state started --point 3
 lt tickets create --title "タイトル" --tag bug --tag frontend   # タグを付与（複数回指定可）
 lt tickets create --title "タイトル" --assignee me
+lt tickets create --title "タイトル" --above <ticket-id-or-number>   # 指定チケットの直前に作成（--below なら直後）
 
 # 更新
 lt tickets update <ticket-id-or-number> --state started
@@ -88,6 +89,8 @@ lt tickets delete <ticket-id-or-number> --force   # 確認スキップ
 
 - state: `created`
 - type: `normal`
+
+**作成位置:** `--above` / `--below` は同時に指定できない。番号は作成先の team/project で解決する。基準のチケットが新しいチケットと同じリスト（state から決まる）に無い場合はエラーになり、チケットは作成されない。省略すると末尾に作成される。
 
 ⚠️ `tickets create` に `--list-type` は無い。作成先のリストは state から決まる（`--state unscheduled` なら icebox、それ以外は current_backlog）。
 
