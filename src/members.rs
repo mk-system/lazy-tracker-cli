@@ -227,7 +227,9 @@ pub fn assignable_ids(
     let mut ids: Vec<String> = Vec::new();
     for name in names {
         let id = if name == ME {
-            let me = me.unwrap_or_default();
+            let Some(me) = me else {
+                return Err(CliError::usage("Could not determine the current user"));
+            };
             if !members.iter().any(|m| m.user_id == me) {
                 return Err(CliError::usage(format!("You are not a member of {scope}")));
             }
@@ -391,6 +393,15 @@ mod tests {
         );
         let ids = matching_ids(&names("u1"), &members, None, "team t").unwrap();
         assert_eq!(ids, HashSet::from(["u1".to_owned()]));
+    }
+
+    #[test]
+    fn assigning_me_without_a_known_current_user_is_an_error_about_the_user() {
+        let err = assignable_ids(&names("me"), &[member("u1", "Alice")], None, "t/p").unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Could not determine the current user")
+        );
     }
 
     #[test]
