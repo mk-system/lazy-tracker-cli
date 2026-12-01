@@ -185,6 +185,10 @@ pub struct TicketCreateRequest {
     pub point: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_ticket_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_placement: Option<&'static str>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -311,10 +315,12 @@ mod tests {
             tag_ids: vec![],
             point: Some(3),
             release_date: None,
+            anchor_ticket_id: Some("t-1".into()),
+            anchor_placement: Some("below"),
         };
         assert_eq!(
             serde_json::to_string(&body).unwrap(),
-            r#"{"title":"T","description":"","ticket_type":"normal","state":"created","list_type":"icebox","assignee_ids":[],"tag_ids":[],"point":3}"#
+            r#"{"title":"T","description":"","ticket_type":"normal","state":"created","list_type":"icebox","assignee_ids":[],"tag_ids":[],"point":3,"anchor_ticket_id":"t-1","anchor_placement":"below"}"#
         );
     }
 }

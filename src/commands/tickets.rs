@@ -302,6 +302,16 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             None => Vec::new(),
         };
 
+        let (anchor_ticket_id, anchor_placement) =
+            match (args.above.as_deref(), args.below.as_deref()) {
+                (Some(target), _) => (Some(target), Some("above")),
+                (_, Some(target)) => (Some(target), Some("below")),
+                _ => (None, None),
+            };
+        let anchor_ticket_id = anchor_ticket_id
+            .map(|target| ticket_ref::resolve_ticket_id_in(ctx, target, &scope))
+            .transpose()?;
+
         let request = TicketCreateRequest {
             title: args.title.clone(),
             description: args.description.clone().unwrap_or_default(),
@@ -312,6 +322,8 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             tag_ids,
             point,
             release_date,
+            anchor_ticket_id,
+            anchor_placement,
         };
         let ticket = endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)?;
         Ok(Directory::default().annotated(ctx, ticket))
