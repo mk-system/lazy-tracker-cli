@@ -335,6 +335,126 @@ fn tickets_create_without_tags_does_not_fetch_them() {
     assert_eq!(create_body(&server)["tag_ids"], json!([]));
 }
 
+const ANCHOR_UUID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
+#[test]
+fn tickets_create_without_an_anchor_sends_no_position() {
+    let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+
+    create_with(&server, &[]).assert_success();
+    let body = create_body(&server);
+    assert!(body.get("anchor_ticket_id").is_none());
+    assert!(body.get("anchor_placement").is_none());
+}
+
+#[test]
+fn tickets_create_above_a_uuid_sends_it_as_the_anchor_without_a_lookup() {
+    let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+
+    create_with(&server, &["--above", ANCHOR_UUID]).assert_success();
+    let body = create_body(&server);
+    assert_eq!(body["anchor_ticket_id"], ANCHOR_UUID);
+    assert_eq!(body["anchor_placement"], "above");
+    assert_eq!(server.requests().len(), 1);
+}
+
+#[test]
+fn tickets_create_below_a_number_resolves_it_in_the_target_project() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .json(r#"{"id":"uuid-7"}"#),
+        Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#),
+    ]);
+
+    create_with(&server, &["--below", "7"]).assert_success();
+    let body = create_body(&server);
+    assert_eq!(body["anchor_ticket_id"], "uuid-7");
+    assert_eq!(body["anchor_placement"], "below");
+}
+
+#[test]
+fn tickets_create_with_an_unknown_anchor_number_creates_nothing() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .status(404)
+            .json(r#"{"message":"Ticket not found"}"#),
+        Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#),
+    ]);
+
+    let out = create_with(&server, &["--above", "7"]);
+    assert_eq!(out.code, Some(1));
+    assert_eq!(server.count("POST", CREATE_PATH), 0);
+    assert!(
+        out.stderr
+            .contains("--above: ticket 7 was not found in team core / project web")
+    );
+}
+
+#[test]
+fn tickets_create_with_an_unknown_anchor_number_keeps_the_server_response_under_verbose() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .status(404)
+            .json(r#"{"message":"Ticket not found"}"#),
+    ]);
+
+    let out = create_with(&server, &["--below", "7", "--verbose"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .contains("--below: ticket 7 was not found in team core / project web")
+    );
+    assert!(out.stderr.contains("status: 404"));
+    assert!(out.stderr.contains("Ticket not found"));
+}
+
+#[test]
+fn tickets_create_with_an_anchor_lookup_server_error_keeps_the_server_message() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+    ]);
+
+    let out = create_with(&server, &["--above", "7"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("boom"));
+    assert!(!out.stderr.contains("was not found"));
+    assert_eq!(server.count("POST", CREATE_PATH), 0);
+}
+
+#[test]
+fn tickets_create_with_an_empty_anchor_fails_before_calling_the_api() {
+    for (flag, value) in [("--above", ""), ("--below", ""), ("--above", "  ")] {
+        let server = MockServer::start(vec![]);
+
+        let out = create_with(&server, &[flag, value, "--tag", "bug"]);
+        assert_eq!(out.code, Some(1));
+        assert!(
+            out.stderr
+                .contains(&format!("{flag} requires a ticket number or ID"))
+        );
+        assert!(server.requests().is_empty());
+    }
+}
+
+#[test]
+fn tickets_create_ignores_whitespace_around_an_anchor() {
+    let server = MockServer::start(vec![Route::new("POST", CREATE_PATH).json(r#"{"id":"x"}"#)]);
+
+    create_with(&server, &["--above", &format!(" {ANCHOR_UUID} ")]).assert_success();
+    assert_eq!(create_body(&server)["anchor_ticket_id"], ANCHOR_UUID);
+}
+
+#[test]
+fn tickets_create_rejects_above_and_below_together() {
+    let server = MockServer::start(vec![]);
+
+    let out = create_with(&server, &["--above", "1", "--below", "2"]);
+    assert_eq!(out.code, Some(2));
+    assert!(server.requests().is_empty());
+}
+
 #[test]
 fn tickets_update_rejects_a_point_with_trailing_garbage() {
     let server = MockServer::start(vec![]);

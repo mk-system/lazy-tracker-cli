@@ -83,6 +83,22 @@ pub fn resolve_ticket_id(
     Ok((ticket_id(&ticket)?, scope))
 }
 
+pub fn resolve_ticket_id_in(
+    ctx: &Context,
+    input: &str,
+    scope: &TeamProject,
+) -> Result<String, CliError> {
+    if !is_ticket_number(input) {
+        return Ok(input.to_owned());
+    }
+    ticket_id(&endpoints::ticket_by_number(
+        ctx,
+        &scope.team,
+        &scope.project,
+        input,
+    )?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

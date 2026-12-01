@@ -171,6 +171,10 @@ lt tickets create --title "タイトル" --tag bug --tag frontend
 # 作成（担当者を指定）
 lt tickets create --title "タイトル" --assignee me
 
+# 作成（既存チケットの直前・直後に置く）
+lt tickets create --title "タイトル" --above 12
+lt tickets create --title "タイトル" --below 12
+
 # 詳細
 lt tickets show <ticket-id>
 
@@ -221,6 +225,10 @@ lt tickets delete <ticket-id> --force
 | `--release-date <date>`    | リリース日 (YYYY-MM-DD)                     | -          |
 | `--tag <name>`             | 付与するタグの名前または ID（複数回指定可） | -          |
 | `--assignee <names>`       | 担当者（表示名・ユーザー ID・`me`）         | -          |
+| `--above <ticket>`         | 指定したチケットの直前に作成（番号または UUID） | 末尾       |
+| `--below <ticket>`         | 指定したチケットの直後に作成（番号または UUID） | 末尾       |
+
+`--above` と `--below` は同時に指定できない。番号は作成先の team/project で UUID に解決する。基準のチケットは、新しいチケットと同じリスト（`--state` から決まる icebox / current_backlog）に属している必要があり、属していない場合はサーバーがエラーを返してチケットは作成されない。
 
 作成先のリストは指定できず、`--state` から決まる（`unscheduled` なら Icebox、それ以外は Current/Backlog）。
 

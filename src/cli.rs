@@ -215,6 +215,12 @@ pub struct TicketsCreateArgs {
     /// Assignees: comma-separated display names, user IDs or "me"
     #[arg(long, value_name = "NAMES")]
     pub assignee: Option<String>,
+    /// Place the new ticket directly above this ticket (number or UUID)
+    #[arg(long, value_name = "TICKET", conflicts_with = "below")]
+    pub above: Option<String>,
+    /// Place the new ticket directly below this ticket (number or UUID)
+    #[arg(long, value_name = "TICKET", conflicts_with = "above")]
+    pub below: Option<String>,
 }
 
 #[derive(Debug, Args)]

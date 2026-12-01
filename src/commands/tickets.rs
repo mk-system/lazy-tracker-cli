@@ -1,6 +1,8 @@
 use serde_json::{Map, Value, json};
 
-use crate::api::endpoints::{self, TicketCreateRequest, TicketUpdateRequest};
+use crate::api::endpoints::{
+    self, Anchor, AnchorPlacement, TicketCreateRequest, TicketUpdateRequest,
+};
 use crate::cli::{
     TicketTarget, TicketsCommand, TicketsCreateArgs, TicketsListArgs, TicketsUpdateArgs,
 };
@@ -276,6 +278,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let ticket = with_spinner(ctx, "Creating ticket...", "Failed to create ticket", || {
         one_of(&args.ticket_type, &CREATE_TYPES, "Invalid ticket type")?;
         one_of(&args.state, &CREATE_STATES, "Invalid initial state")?;
+        let anchor_target = parse_anchor_target(&args)?;
 
         let point = match args.point.as_deref().filter(|p| !p.is_empty()) {
             Some(raw) => Some(
@@ -302,6 +305,17 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             None => Vec::new(),
         };
 
+        let anchor = anchor_target
+            .map(|(target, placement)| {
+                ticket_ref::resolve_ticket_id_in(ctx, target, &scope)
+                    .map_err(|err| name_missing_anchor(err, target, &placement, &scope))
+                    .map(|ticket_id| Anchor {
+                        ticket_id,
+                        placement,
+                    })
+            })
+            .transpose()?;
+
         let request = TicketCreateRequest {
             title: args.title.clone(),
             description: args.description.clone().unwrap_or_default(),
@@ -312,6 +326,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
             tag_ids,
             point,
             release_date,
+            anchor,
         };
         let ticket = endpoints::create_ticket(ctx, &scope.team, &scope.project, &request)?;
         Ok(Directory::default().annotated(ctx, ticket))
@@ -324,6 +339,47 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
         "ticket": ticket,
     }));
     Ok(())
+}
+
+fn parse_anchor_target(
+    args: &TicketsCreateArgs,
+) -> Result<Option<(&str, AnchorPlacement)>, CliError> {
+    let (flag, raw, placement) = match (args.above.as_deref(), args.below.as_deref()) {
+        (Some(raw), _) => ("--above", raw, AnchorPlacement::Above),
+        (_, Some(raw)) => ("--below", raw, AnchorPlacement::Below),
+        _ => return Ok(None),
+    };
+    match raw.trim() {
+        "" => Err(CliError::usage(format!(
+            "{flag} requires a ticket number or ID"
+        ))),
+        target => Ok(Some((target, placement))),
+    }
+}
+
+fn name_missing_anchor(
+    err: CliError,
+    target: &str,
+    placement: &AnchorPlacement,
+    scope: &TeamProject,
+) -> CliError {
+    let flag = match placement {
+        AnchorPlacement::Above => "--above",
+        AnchorPlacement::Below => "--below",
+    };
+    match err {
+        CliError::Api {
+            status: 404, body, ..
+        } => CliError::Api {
+            message: format!(
+                "{flag}: ticket {target} was not found in team {} / project {}",
+                scope.team, scope.project
+            ),
+            status: 404,
+            body,
+        },
+        other => other,
+    }
 }
 
 fn build_update(args: &TicketsUpdateArgs) -> Result<Option<TicketUpdateRequest>, CliError> {
