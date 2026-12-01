@@ -278,7 +278,7 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     let ticket = with_spinner(ctx, "Creating ticket...", "Failed to create ticket", || {
         one_of(&args.ticket_type, &CREATE_TYPES, "Invalid ticket type")?;
         one_of(&args.state, &CREATE_STATES, "Invalid initial state")?;
-        let anchor_target = anchor_target(&args)?;
+        let anchor_target = parse_anchor_target(&args)?;
 
         let point = match args.point.as_deref().filter(|p| !p.is_empty()) {
             Some(raw) => Some(
@@ -339,7 +339,9 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
     Ok(())
 }
 
-fn anchor_target(args: &TicketsCreateArgs) -> Result<Option<(&str, AnchorPlacement)>, CliError> {
+fn parse_anchor_target(
+    args: &TicketsCreateArgs,
+) -> Result<Option<(&str, AnchorPlacement)>, CliError> {
     let (flag, raw, placement) = match (args.above.as_deref(), args.below.as_deref()) {
         (Some(raw), _) => ("--above", raw, AnchorPlacement::Above),
         (_, Some(raw)) => ("--below", raw, AnchorPlacement::Below),
