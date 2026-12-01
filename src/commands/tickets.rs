@@ -424,7 +424,8 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
             .transpose()?;
         // The server has no way to apply the fields and several assignees at
         // once, so a failure midway leaves the earlier changes in place.
-        let fields = if updated.is_some() {
+        let fields_updated = updated.is_some();
+        let fields = if fields_updated {
             "fields updated, "
         } else {
             ""
@@ -432,7 +433,7 @@ fn update(ctx: &Context, args: TicketsUpdateArgs) -> Result<(), CliError> {
         let total = assignee_ids.len();
         for (added, assignee_id) in assignee_ids.iter().enumerate() {
             endpoints::add_assignee(ctx, &ticket_id, assignee_id).inspect_err(|_| {
-                if !fields.is_empty() || added > 0 {
+                if fields_updated || added > 0 {
                     ctx.ui.warn(&format!(
                         "The ticket was partly changed before the failure ({fields}{added} of {total} assignee(s) added). Check it with `lt tickets show`."
                     ));
