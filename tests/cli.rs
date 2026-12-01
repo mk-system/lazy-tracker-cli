@@ -384,6 +384,43 @@ fn tickets_create_with_an_unknown_anchor_number_creates_nothing() {
     let out = create_with(&server, &["--above", "7"]);
     assert_eq!(out.code, Some(1));
     assert_eq!(server.count("POST", CREATE_PATH), 0);
+    assert!(
+        out.stderr
+            .contains("--above: ticket 7 was not found in team core / project web")
+    );
+}
+
+#[test]
+fn tickets_create_with_an_unknown_anchor_number_keeps_the_server_response_under_verbose() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .status(404)
+            .json(r#"{"message":"Ticket not found"}"#),
+    ]);
+
+    let out = create_with(&server, &["--below", "7", "--verbose"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .contains("--below: ticket 7 was not found in team core / project web")
+    );
+    assert!(out.stderr.contains("status: 404"));
+    assert!(out.stderr.contains("Ticket not found"));
+}
+
+#[test]
+fn tickets_create_with_an_anchor_lookup_server_error_keeps_the_server_message() {
+    let server = MockServer::start(vec![
+        Route::new("GET", "/api/v1/teams/core/projects/web/tickets/by-number/7")
+            .status(500)
+            .json(r#"{"message":"boom"}"#),
+    ]);
+
+    let out = create_with(&server, &["--above", "7"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stderr.contains("boom"));
+    assert!(!out.stderr.contains("was not found"));
+    assert_eq!(server.count("POST", CREATE_PATH), 0);
 }
 
 #[test]

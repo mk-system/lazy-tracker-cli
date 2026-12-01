@@ -307,10 +307,12 @@ fn create(ctx: &Context, args: TicketsCreateArgs) -> Result<(), CliError> {
 
         let anchor = anchor_target
             .map(|(target, placement)| {
-                ticket_ref::resolve_ticket_id_in(ctx, target, &scope).map(|ticket_id| Anchor {
-                    ticket_id,
-                    placement,
-                })
+                ticket_ref::resolve_ticket_id_in(ctx, target, &scope)
+                    .map_err(|err| name_missing_anchor(err, target, &placement, &scope))
+                    .map(|ticket_id| Anchor {
+                        ticket_id,
+                        placement,
+                    })
             })
             .transpose()?;
 
@@ -352,6 +354,31 @@ fn parse_anchor_target(
             "{flag} requires a ticket number or ID"
         ))),
         target => Ok(Some((target, placement))),
+    }
+}
+
+fn name_missing_anchor(
+    err: CliError,
+    target: &str,
+    placement: &AnchorPlacement,
+    scope: &TeamProject,
+) -> CliError {
+    let flag = match placement {
+        AnchorPlacement::Above => "--above",
+        AnchorPlacement::Below => "--below",
+    };
+    match err {
+        CliError::Api {
+            status: 404, body, ..
+        } => CliError::Api {
+            message: format!(
+                "{flag}: ticket {target} was not found in team {} / project {}",
+                scope.team, scope.project
+            ),
+            status: 404,
+            body,
+        },
+        other => other,
     }
 }
 
