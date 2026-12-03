@@ -2,7 +2,8 @@
 //! tokens) in a `conf` file: `{ "config": {...}, "tokens"?: {...} }`.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -24,14 +25,36 @@ pub fn legacy_path(home: Option<&Path>, xdg_config_home: Option<&str>) -> Option
     base.map(|b| b.join(LEGACY_DIR_NAME).join("config.json"))
 }
 
-fn read(path: &Path) -> io::Result<Option<Map<String, Value>>> {
-    match fs::read_to_string(path) {
-        Ok(raw) => match serde_json::from_str::<Value>(&raw) {
-            Ok(Value::Object(map)) => Ok(Some(map)),
-            _ => Ok(None),
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+/// Reads the legacy file only if it is ours. The legacy directory may sit in
+/// a shared XDG base, so another user's file there could carry their tokens or
+/// `apiUrl`. Ownership is compared with `config_dir`, which `lt` creates for
+/// itself, because std offers no way to ask for the current uid.
+fn is_trusted(meta: &fs::Metadata, owner_uid: u32) -> bool {
+    meta.mode() & 0o022 == 0 && meta.uid() == owner_uid
+}
+
+fn read(path: &Path, config_dir: &Path) -> io::Result<Option<Map<String, Value>>> {
+    let mut file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    paths::ensure_private_dir(config_dir)?;
+    let meta = file.metadata()?;
+    if !is_trusted(&meta, fs::metadata(config_dir)?.uid()) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!(
+                "{} is not owned by you or is writable by others",
+                path.display()
+            ),
+        ));
+    }
+    let mut raw = String::new();
+    file.read_to_string(&mut raw)?;
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Object(map)) => Ok(Some(map)),
+        _ => Ok(None),
     }
 }
 
@@ -39,7 +62,8 @@ pub fn migrate_settings(legacy: &Path, settings_path: &Path) -> io::Result<bool>
     if settings_path.exists() {
         return Ok(false);
     }
-    let Some(file) = read(legacy)? else {
+    let config_dir = settings_path.parent().unwrap_or_else(|| Path::new("."));
+    let Some(file) = read(legacy, config_dir)? else {
         return Ok(false);
     };
     let Some(config) = file.get("config") else {
@@ -65,40 +89,49 @@ pub enum TokenMigration {
     Deferred(StoreError),
 }
 
-pub fn has_tokens(legacy: &Path) -> bool {
-    matches!(read(legacy), Ok(Some(file)) if file.contains_key("tokens"))
+pub fn has_tokens(legacy: &Path, config_dir: &Path) -> bool {
+    matches!(read(legacy, config_dir), Ok(Some(file)) if file.contains_key("tokens"))
 }
 
-pub fn migrate_tokens(legacy: &Path, store: &dyn TokenStore) -> io::Result<TokenMigration> {
-    let Some(file) = read(legacy)? else {
+pub fn migrate_tokens(
+    legacy: &Path,
+    config_dir: &Path,
+    store: &dyn TokenStore,
+) -> io::Result<TokenMigration> {
+    let Some(file) = read(legacy, config_dir)? else {
         return Ok(TokenMigration::Nothing);
     };
     let Some(raw_tokens) = file.get("tokens") else {
         return Ok(TokenMigration::Nothing);
     };
-    let Ok(tokens) = serde_json::from_value::<TokenData>(raw_tokens.clone()) else {
-        remove_tokens(legacy)?;
+    let Ok(mut tokens) = serde_json::from_value::<TokenData>(raw_tokens.clone()) else {
+        remove_tokens(legacy, config_dir)?;
         return Ok(TokenMigration::DroppedDuplicate);
     };
+
+    // The Bun release never wrote an origin, so one here was planted.
+    tokens.api_origin = None;
 
     match store.load() {
         Ok(None) => match store.save(&tokens) {
             Ok(()) => {
-                remove_tokens(legacy)?;
+                remove_tokens(legacy, config_dir)?;
                 Ok(TokenMigration::Moved)
             }
             Err(e) => Ok(TokenMigration::Deferred(e)),
         },
         Ok(Some(_)) => {
-            remove_tokens(legacy)?;
+            remove_tokens(legacy, config_dir)?;
             Ok(TokenMigration::DroppedDuplicate)
         }
         Err(e) => Ok(TokenMigration::Deferred(e)),
     }
 }
 
-pub fn remove_tokens(legacy: &Path) -> io::Result<()> {
-    let Some(mut file) = read(legacy)? else {
+/// Rewriting replaces the file with one we own, so a file that failed the
+/// ownership check must stay untouched or it would pass the next time.
+pub fn remove_tokens(legacy: &Path, config_dir: &Path) -> io::Result<()> {
+    let Some(mut file) = read(legacy, config_dir)? else {
         return Ok(());
     };
     if file.remove("tokens").is_none() {
@@ -128,8 +161,12 @@ mod tests {
         (tmp, legacy)
     }
 
-    fn legacy_json(path: &Path) -> Map<String, Value> {
-        read(path).unwrap().unwrap()
+    fn config_dir(tmp: &tempfile::TempDir) -> PathBuf {
+        tmp.path().join("cfg")
+    }
+
+    fn legacy_json(tmp: &tempfile::TempDir, path: &Path) -> Map<String, Value> {
+        read(path, &config_dir(tmp)).unwrap().unwrap()
     }
 
     fn other_tokens() -> TokenData {
@@ -165,13 +202,13 @@ mod tests {
 
     #[test]
     fn legacy_tokens_move_into_an_empty_store_and_leave_the_file() {
-        let (_tmp, legacy) = setup();
+        let (tmp, legacy) = setup();
         let store = MemoryStore::default();
 
-        let outcome = migrate_tokens(&legacy, &store).unwrap();
+        let outcome = migrate_tokens(&legacy, &config_dir(&tmp), &store).unwrap();
         assert!(matches!(outcome, TokenMigration::Moved));
         assert_eq!(store.current().unwrap().access_token, "a");
-        let remaining = legacy_json(&legacy);
+        let remaining = legacy_json(&tmp, &legacy);
         assert!(!remaining.contains_key("tokens"));
         assert!(remaining.contains_key("config"));
         assert!(remaining.contains_key("__internal__"));
@@ -179,31 +216,32 @@ mod tests {
 
     #[test]
     fn existing_store_credentials_win_and_the_plaintext_copy_is_dropped() {
-        let (_tmp, legacy) = setup();
+        let (tmp, legacy) = setup();
         let store = MemoryStore::with(other_tokens());
 
-        let outcome = migrate_tokens(&legacy, &store).unwrap();
+        let outcome = migrate_tokens(&legacy, &config_dir(&tmp), &store).unwrap();
         assert!(matches!(outcome, TokenMigration::DroppedDuplicate));
         assert_eq!(store.current(), Some(other_tokens()));
-        assert!(!legacy_json(&legacy).contains_key("tokens"));
+        assert!(!legacy_json(&tmp, &legacy).contains_key("tokens"));
     }
 
     #[test]
     fn an_unavailable_store_leaves_the_legacy_file_untouched() {
-        let (_tmp, legacy) = setup();
+        let (tmp, legacy) = setup();
         let before = fs::read_to_string(&legacy).unwrap();
 
-        let outcome = migrate_tokens(&legacy, &MemoryStore::unavailable()).unwrap();
+        let outcome =
+            migrate_tokens(&legacy, &config_dir(&tmp), &MemoryStore::unavailable()).unwrap();
         assert!(matches!(outcome, TokenMigration::Deferred(_)));
         assert_eq!(fs::read_to_string(&legacy).unwrap(), before);
     }
 
     #[test]
     fn removing_tokens_keeps_the_rest_of_the_legacy_file() {
-        let (_tmp, legacy) = setup();
-        remove_tokens(&legacy).unwrap();
+        let (tmp, legacy) = setup();
+        remove_tokens(&legacy, &config_dir(&tmp)).unwrap();
 
-        let remaining = legacy_json(&legacy);
+        let remaining = legacy_json(&tmp, &legacy);
         assert!(!remaining.contains_key("tokens"));
         assert!(remaining.contains_key("config"));
     }
@@ -212,11 +250,56 @@ mod tests {
     fn nothing_happens_without_a_legacy_file() {
         let tmp = tempfile::tempdir().unwrap();
         let missing = tmp.path().join("absent.json");
+        let dir = config_dir(&tmp);
         assert!(matches!(
-            migrate_tokens(&missing, &MemoryStore::default()).unwrap(),
+            migrate_tokens(&missing, &dir, &MemoryStore::default()).unwrap(),
             TokenMigration::Nothing
         ));
-        remove_tokens(&missing).unwrap();
+        remove_tokens(&missing, &dir).unwrap();
         assert!(!missing.exists());
+    }
+
+    fn make_writable_by_group(path: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o664)).unwrap();
+    }
+
+    #[test]
+    fn a_legacy_file_others_can_write_is_not_migrated_and_stays_untouched() {
+        let (tmp, legacy) = setup();
+        make_writable_by_group(&legacy);
+        let before = fs::read_to_string(&legacy).unwrap();
+        let store = MemoryStore::default();
+        let settings_path = config_dir(&tmp).join("config.json");
+
+        assert!(migrate_tokens(&legacy, &config_dir(&tmp), &store).is_err());
+        assert!(migrate_settings(&legacy, &settings_path).is_err());
+        assert!(remove_tokens(&legacy, &config_dir(&tmp)).is_err());
+        assert!(!has_tokens(&legacy, &config_dir(&tmp)));
+        assert_eq!(store.current(), None);
+        assert!(!settings_path.exists());
+        assert_eq!(fs::read_to_string(&legacy).unwrap(), before);
+    }
+
+    #[test]
+    fn a_legacy_file_belonging_to_another_uid_is_not_trusted() {
+        let (_tmp, legacy) = setup();
+        let meta = fs::metadata(&legacy).unwrap();
+        assert!(is_trusted(&meta, meta.uid()));
+        assert!(!is_trusted(&meta, meta.uid().wrapping_add(1)));
+    }
+
+    #[test]
+    fn an_origin_planted_in_legacy_tokens_is_not_carried_over() {
+        let (tmp, legacy) = setup();
+        let planted = fs::read_to_string(&legacy).unwrap().replace(
+            r#""scope": "read write""#,
+            r#""apiOrigin": "https://evil.example""#,
+        );
+        fs::write(&legacy, planted).unwrap();
+        let store = MemoryStore::default();
+
+        migrate_tokens(&legacy, &config_dir(&tmp), &store).unwrap();
+        assert_eq!(store.current().unwrap().api_origin, None);
     }
 }

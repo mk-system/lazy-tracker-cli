@@ -221,7 +221,7 @@ fn clear_all(ctx: &Context) {
 /// A plaintext copy left by the Bun release must not outlive a logout.
 fn clear_legacy(ctx: &Context) {
     if let Some(path) = &ctx.legacy_path
-        && let Err(e) = legacy::remove_tokens(path)
+        && let Err(e) = legacy::remove_tokens(path, &ctx.config_dir)
     {
         ctx.ui
             .debug(&format!("failed to remove legacy tokens: {e}"));
@@ -580,7 +580,7 @@ mod tests {
         let (ctx, legacy) = with_legacy_tokens(ctx, dir.path());
         logout(&ctx, |_| Ok(())).unwrap();
 
-        assert!(!crate::config::legacy::has_tokens(&legacy));
+        assert!(!crate::config::legacy::has_tokens(&legacy, dir.path()));
         assert!(std::fs::read_to_string(&legacy).unwrap().contains("config"));
     }
 
@@ -597,7 +597,7 @@ mod tests {
         let (ctx, legacy) = with_legacy_tokens(ctx, dir.path());
         let _ = credentials(&ctx);
 
-        assert!(!crate::config::legacy::has_tokens(&legacy));
+        assert!(!crate::config::legacy::has_tokens(&legacy, dir.path()));
     }
 
     #[test]
