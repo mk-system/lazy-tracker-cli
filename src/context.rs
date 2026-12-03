@@ -106,7 +106,10 @@ impl Context {
         );
 
         let store = store::select(env.insecure_token_file, &config_dir);
-        if let Some(legacy) = legacy_path.as_deref().filter(|p| legacy::has_tokens(p)) {
+        if let Some(legacy) = legacy_path
+            .as_deref()
+            .filter(|p| legacy::has_tokens(p, &config_dir))
+        {
             migrate_legacy_tokens(&ui, legacy, store.as_ref(), &config_dir);
         }
 
@@ -179,7 +182,7 @@ fn migrate_legacy_tokens(ui: &Ui, legacy: &Path, store: &dyn TokenStore, config_
             return;
         }
     };
-    match legacy::migrate_tokens(legacy, store) {
+    match legacy::migrate_tokens(legacy, config_dir, store) {
         Ok(TokenMigration::Deferred(e)) => {
             ui.debug(&format!("legacy token migration deferred: {e}"));
         }
