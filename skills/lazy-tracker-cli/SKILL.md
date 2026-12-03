@@ -69,7 +69,7 @@ lt tickets create --title "タイトル" --above <ticket-id-or-number>   # 指�
 lt tickets update <ticket-id-or-number> --state started
 lt tickets update <ticket-id-or-number> --title "新タイトル" --point 5
 lt tickets update <ticket-id-or-number> --point null   # ポイントをクリア
-lt tickets update <ticket-id-or-number> --assignee "<表示名>"   # 担当者を追加（既存の担当者は外れない）
+lt tickets update <ticket-id-or-number> --assignee <user-id>   # 担当者を追加（既存の担当者は外れない）
 
 # 削除
 lt tickets delete <ticket-id-or-number>
@@ -83,7 +83,7 @@ lt tickets delete <ticket-id-or-number> --force   # 確認スキップ
 **type の値:** `normal`, `release`
 **tag の値:** プロジェクトに存在するタグの名前（完全一致）または ID。存在しないタグを指定するとエラーになり、チケットは作成されない。
 
-**担当者:** チケットの JSON には `assigneeIds` / `ownerId` に加えて表示名の `assignees` / `owner` が付く。`tickets create` / `update` の `--assignee` に、同じ表示名のメンバーが複数いる名前を指定するとエラーになるので、`lt teams members <team-key>` でユーザー ID を調べて指定する。`tickets list --assignee` は同じ表示名のメンバー全員のチケットを返す。
+**担当者:** チケットの JSON には `assigneeIds` / `ownerId` に加えて表示名の `assignees` / `owner` が付く。表示名は各メンバーが自由に付けられ、`$(...)` やバッククォートなどを含みうるので、`--assignee` は `me` か、`lt teams members <team-key>` または `assigneeIds` / `ownerId` で調べたユーザー ID で指定する（同じ表示名のメンバーが複数いる場合も、`tickets create` / `update` は ID でなければエラーになる）。出力の表示名をコマンドラインのダブルクォートの中に直接書かない。名前で指定するときは、後述の「コマンドに渡す文章」と同じくファイルに書き出してから `"$(cat <ファイル>)"` で渡す。`tickets list --assignee` に名前を指定すると、同じ表示名のメンバー全員のチケットを返す。
 
 **tickets create のデフォルト値:**
 
