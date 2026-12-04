@@ -687,6 +687,7 @@ fn auth_login_completes_the_device_flow_and_stores_tokens_privately() {
         "urn:ietf:params:oauth:grant-type:device_code"
     );
     assert_eq!(body["device_code"], "dev-1");
+    assert_eq!(body["secure_storage"], false);
 }
 
 #[test]
