@@ -55,6 +55,7 @@ fn exchange(ctx: &Context, refresh_token: &str) -> Result<TokenData, CliError> {
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
         "client_id": CLIENT_ID,
+        "secure_storage": ctx.store.is_secure(),
     });
     let response = oauth::post(ctx, &["token"], &body, |e| {
         format!("Failed to refresh the session: {e}. Your saved login was kept; try again.")
@@ -398,6 +399,23 @@ mod tests {
         assert_eq!(body["grant_type"], "refresh_token");
         assert_eq!(body["refresh_token"], "old-refresh");
         assert_eq!(body["client_id"], "lazy-tracker-cli");
+    }
+
+    #[test]
+    fn a_refresh_reports_whether_the_store_is_secure() {
+        for (store, secure) in [
+            (MemoryStore::default(), false),
+            (MemoryStore::default().secure(), true),
+        ] {
+            let server = MockServer::start(vec![Route::new("POST", TOKEN_PATH).json(REFRESH_OK)]);
+            let dir = tempfile::tempdir().unwrap();
+            store.save(&issued_by(&server.url(), expired())).unwrap();
+            let ctx = context(&server, Box::new(store), dir.path());
+            credentials(&ctx).unwrap();
+
+            let body: serde_json::Value = serde_json::from_str(&server.requests()[0].body).unwrap();
+            assert_eq!(body["secure_storage"], secure);
+        }
     }
 
     #[test]

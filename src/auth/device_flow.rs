@@ -77,6 +77,7 @@ pub fn poll_for_token(
         "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
         "device_code": code.device_code,
         "client_id": CLIENT_ID,
+        "secure_storage": ctx.store.is_secure(),
     });
 
     loop {
@@ -210,6 +211,22 @@ mod tests {
         assert_eq!(tokens.access_token, "a");
         assert!(tokens.refresh_token_expires_at.is_some());
         assert_eq!(sleeps, [Duration::from_secs(3); 2]);
+    }
+
+    #[test]
+    fn the_token_request_reports_whether_the_store_is_secure() {
+        for (store, secure) in [
+            (MemoryStore::default(), false),
+            (MemoryStore::default().secure(), true),
+        ] {
+            let server = MockServer::start(vec![Route::new("POST", TOKEN_PATH).json(ISSUED)]);
+            let dir = tempfile::tempdir().unwrap();
+            let (ctx, _) = Context::for_tests(&server.url(), Box::new(store), dir.path().into());
+            poll_for_token(&ctx, &code(None), &mut |_| {}).unwrap();
+
+            let body: serde_json::Value = serde_json::from_str(&server.requests()[0].body).unwrap();
+            assert_eq!(body["secure_storage"], secure);
+        }
     }
 
     #[test]

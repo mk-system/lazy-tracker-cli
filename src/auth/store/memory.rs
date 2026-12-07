@@ -8,20 +8,28 @@ use crate::error::StoreError;
 pub struct MemoryStore {
     tokens: Mutex<Option<TokenData>>,
     unavailable: bool,
+    secure: bool,
 }
 
 impl MemoryStore {
     pub fn with(tokens: TokenData) -> Self {
         Self {
             tokens: Mutex::new(Some(tokens)),
-            unavailable: false,
+            ..Self::default()
         }
     }
 
     pub fn unavailable() -> Self {
         Self {
-            tokens: Mutex::new(None),
             unavailable: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn secure(self) -> Self {
+        Self {
+            secure: true,
+            ..self
         }
     }
 
@@ -58,5 +66,9 @@ impl TokenStore for MemoryStore {
 
     fn describe(&self) -> &str {
         "memory"
+    }
+
+    fn is_secure(&self) -> bool {
+        self.secure
     }
 }
