@@ -1009,6 +1009,7 @@ dependencies = [
  "clap",
  "indicatif",
  "keyring",
+ "libc",
  "serde",
  "serde_json",
  "tempfile",
