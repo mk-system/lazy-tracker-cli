@@ -1522,3 +1522,24 @@ fn tickets_update_says_the_change_was_made_when_reading_it_back_fails() {
             .contains("The ticket was changed (1 assignee(s) added), but reading it back failed")
     );
 }
+
+#[test]
+fn completions_prints_a_script_for_every_supported_shell() {
+    let env = TestEnv::new("http://127.0.0.1:1");
+
+    for shell in ["bash", "zsh", "fish", "elvish", "powershell"] {
+        let out = env.run(&["completions", shell]);
+        out.assert_success();
+        assert!(out.stdout.contains("tickets"), "{shell}: no subcommand");
+        assert!(out.stdout.contains("config:set"), "{shell}: no config:set");
+    }
+}
+
+#[test]
+fn completions_rejects_an_unknown_shell_with_exit_code_2() {
+    let env = TestEnv::new("http://127.0.0.1:1");
+
+    let out = env.run(&["completions", "tcsh"]);
+
+    assert_eq!(out.code, Some(2));
+}

@@ -62,6 +62,11 @@ pub enum Command {
         #[command(subcommand)]
         command: Option<SkillsCommand>,
     },
+    /// Generate a shell completion script on stdout
+    Completions {
+        /// Target shell
+        shell: clap_complete::Shell,
+    },
     /// Show current configuration
     Config,
     /// Set configuration value

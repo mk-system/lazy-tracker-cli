@@ -1,5 +1,6 @@
 mod auth;
 mod comments;
+mod completions;
 mod config;
 mod projects;
 mod skills;
@@ -20,6 +21,10 @@ pub fn run(ctx: &Context, command: Command) -> Result<(), CliError> {
         Command::Tags { command } => tags::run(ctx, command),
         Command::Comments { command } => comments::run(ctx, command),
         Command::Skills { command } => skills::run(ctx, command),
+        Command::Completions { shell } => {
+            completions::run(shell);
+            Ok(())
+        }
         Command::Config => config::show(ctx),
         Command::ConfigSet { key, value } => config::set(ctx, &key, &value),
     }
