@@ -154,6 +154,14 @@ lt teams                          # 所属チームの一覧
 lt teams members <team-key>       # メンバーの表示名とユーザー ID
 ```
 
+### シェル補完
+
+```bash
+lt completions <bash|zsh|fish|elvish|powershell>   # 補完スクリプトを stdout に出力
+```
+
+コマンド名とオプションのみ補完される（チケット番号やタグ名は補完されない）。
+
 ### スキル管理
 
 コーディングエージェントに本スキルをインストールする。対応エージェント: `claude-code`, `codex`, `copilot`, `cursor`

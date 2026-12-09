@@ -347,6 +347,21 @@ lt skills uninstall --agent claude-code --dry-run
 | `copilot`     | `.agents/skills` |
 | `cursor`      | `.agents/skills` |
 
+### シェル補完
+
+`lt completions <shell>` で補完スクリプトを標準出力に出力する。対応シェルは `bash` / `zsh` / `fish` / `elvish` / `powershell`。補完されるのはコマンド名とオプションで、チケット番号やタグ名などの API の値は補完しない。
+
+```bash
+# fish
+lt completions fish > ~/.config/fish/completions/lt.fish
+
+# bash
+lt completions bash > ~/.local/share/bash-completion/completions/lt
+
+# zsh（$fpath に含まれるディレクトリに置く）
+lt completions zsh > ~/.zfunc/_lt
+```
+
 ### その他
 
 ```bash
