@@ -5,7 +5,7 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::config::paths::ensure_private_dir;
+use crate::config::paths::{ensure_private_dir, is_owner_only};
 use crate::error::StoreError;
 
 const LOCK_TIMEOUT: Duration = Duration::from_secs(120);
@@ -75,11 +75,10 @@ fn ensure_ours(file: &File, config_dir: &Path) -> io::Result<()> {
     if !meta.is_file() {
         return Err(refusal("it is not a regular file"));
     }
-    if meta.uid() != dir_owner {
-        return Err(refusal("it belongs to another user"));
-    }
-    if meta.mode() & 0o077 != 0 {
-        return Err(refusal("it is accessible to others (chmod 600)"));
+    if !is_owner_only(&meta, dir_owner) {
+        return Err(refusal(
+            "it is not owned by you or is accessible to others (chmod 600)",
+        ));
     }
     Ok(())
 }
